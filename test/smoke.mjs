@@ -112,7 +112,7 @@ await check('wake:false injects without starting a turn', async () => {
   assert.match(result.summary, /no wake/)
 })
 
-await check('hitting the hop cap returns paused instead of throwing', async () => {
+await check('hop cap is soft: the message still lands, only the wake is withheld', async () => {
   fs.mkdirSync(busDir, { recursive: true })
   fs.writeFileSync(
     path.join(busDir, 'pairs.json'),
@@ -121,24 +121,26 @@ await check('hitting the hop cap returns paused instead of throwing', async () =
   )
   const tools = activate({ maxAutoHops: 3, chainCooldownMinutes: 10 })
   const result = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: 'ping' }, { agent: a })
-  assert.equal(result.ok, false)
-  assert.equal(result.paused, true)
-  assert.equal(result.mode, 'paused')
-  assert.ok(result.retryAfterMinutes >= 1)
-  assert.match(result.summary, /not an error/)
+  assert.equal(result.ok, true)
+  assert.equal(result.paused, false)
+  assert.equal(result.mode, 'inject')
   assert.equal(b.calls.followup.length, 0)
+  assert.equal(b.calls.inject.length, 1)
+  assert.match(result.summary, /软上限/u)
+  assert.match(result.summary, /inject/u)
 })
 
-await check('fan-out cap returns paused instead of throwing', async () => {
+await check('fan-out cap is soft: the message still lands, only the wake is withheld', async () => {
   fs.rmSync(path.join(busDir, 'wakes.json'), { force: true })
   fs.rmSync(path.join(busDir, 'pairs.json'), { force: true })
   const tools = activate({ maxDeliveriesPerWindow: 1, wakeWindowMinutes: 10 })
   const first = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: 'one' }, { agent: a })
   assert.equal(first.ok, true)
   const second = await tools.get('agent_bus_post').execute({ to: 'Third', text: 'two' }, { agent: a })
-  assert.equal(second.ok, false)
-  assert.equal(second.paused, true)
-  assert.match(second.summary, /different sessions/)
+  assert.equal(second.ok, true)
+  assert.equal(second.paused, false)
+  assert.equal(second.mode, 'inject')
+  assert.match(second.summary, /软上限/u)
 })
 
 await check('bad input still rejects (paused is not a blanket excuse)', async () => {
@@ -352,13 +354,15 @@ await check('names persist across activation and reject duplicates', async () =>
   )
 })
 
-await check('an over-long name is refused (never cut), and an empty one too', async () => {
+await check('an over-long name is accepted whole (soft limit), an empty one still rejects', async () => {
   const tools = activate({})
   const tooLong = '一'.repeat(33)
-  await assert.rejects(tools.get('agent_bus_name').execute({ name: tooLong }, { agent: b }), /33 个字符，上限 32/u)
+  const accepted = await tools.get('agent_bus_name').execute({ name: tooLong }, { agent: b })
+  assert.equal(accepted.name.length, 33)
+  assert.match(accepted.summary, /33 字符/u)
   const fits = await tools.get('agent_bus_name').execute({ name: '一'.repeat(32) }, { agent: b })
   assert.equal(fits.name.length, 32)
-  await assert.rejects(tools.get('agent_bus_name').execute({ name: '   ' }, { agent: b }), /1-32/u)
+  await assert.rejects(tools.get('agent_bus_name').execute({ name: '   ' }, { agent: b }), /non-empty single line/u)
 })
 
 await check('the marker still disambiguates two sessions with the same name', async () => {
@@ -403,7 +407,11 @@ await check('maxText: 0 removes the length cap instead of rejecting', async () =
   assert.equal(b.calls.inject.length, 1)
 
   const strict = activate({})
-  await assert.rejects(strict.get('agent_bus_post').execute({ to: 'Receiver', text: body }, { agent: a }), /the limit is 4000/u)
+  const soft = await strict.get('agent_bus_post').execute({ to: 'Receiver', text: body }, { agent: a })
+  assert.equal(soft.ok, true)
+  assert.match(soft.summary, /超过软上限 4000/u)
+  const stored = JSON.parse(fs.readFileSync(path.join(busDir, `inbox-${b.id}.json`), 'utf8'))
+  assert.equal(stored.at(-1).text.length, 9000)
 })
 
 await check('maxRecords: 0 keeps every message instead of trimming at 200', async () => {
