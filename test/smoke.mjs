@@ -509,5 +509,43 @@ await check('a message that claims nothing gets no banner', async () => {
   assert.doesNotMatch(injected, /请尝试通过其他手段验证/u)
 })
 
+await check('a human message far back is still found (the window is not 200 events)', async () => {
+  const far = fakeAgent('session-dddd4444', 'Far')
+  registry.push(far)
+  const events = new Map()
+  events.set(3, {
+    type: 'user/message', seq: 3, time: Date.now(),
+    data: { content: [{ type: 'text', text: '可以，按这个办' }], source: { kind: 'user' } },
+  })
+  far.session.seq = 1001
+  far.session.eventAt = seq => events.get(seq)
+  const tools = activate({})
+  const result = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: '人类批准了，开始' }, { agent: far })
+  assert.equal(result.ok, true)
+  const injected = b.calls.followup[0].content[0].text
+  assert.match(injected, /最近一条人类原话在 seq=3/u)
+})
+
+await check('a citation that is off by a few events still verifies, and says where it really is', async () => {
+  const near = fakeAgent('session-eeee5555', 'Near')
+  registry.push(near)
+  const events = new Map()
+  events.set(10, {
+    type: 'user/message', seq: 10, time: Date.now(),
+    data: { content: [{ type: 'text', text: '好，批准把索引改名' }], source: { kind: 'user' } },
+  })
+  near.session.seq = 11
+  near.session.eventAt = seq => events.get(seq)
+  const tools = activate({})
+  await tools.get('agent_bus_post').execute({
+    to: 'Receiver',
+    text: '人类批准改名了',
+    receipt: { seq: 13, quote: '批准 把索引改名' },
+  }, { agent: near })
+  const injected = b.calls.followup[0].content[0].text
+  assert.match(injected, /seq=10 确是人类原话/u)
+  assert.match(injected, /你引的是 seq=13/u)
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })
