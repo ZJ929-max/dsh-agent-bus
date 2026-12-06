@@ -447,5 +447,67 @@ await check('maxPeers: 0 lists every peer, the default caps the list', async () 
   assert.doesNotMatch(s2.summary, /showing/u)
 })
 
+await check('a relayed human authorisation is checkable: cite the seq, the bus re-reads it', async () => {
+  // A human message in the SENDER's own log — the only authority the bus accepts.
+  const events = []
+  events[5] = {
+    type: 'user/message',
+    seq: 5,
+    time: Date.now(),
+    data: { content: [{ type: 'text', text: '好，批准把索引改名' }], source: { kind: 'user' } },
+  }
+  a.session.seq = 6
+  a.session.eventAt = seq => events[seq]
+
+  const tools = activate({})
+  const cited = await tools.get('agent_bus_post').execute({
+    to: 'Receiver',
+    text: '人类批准改名了，我来动手',
+    receipt: { seq: 5, quote: '批准把索引改名' },
+  }, { agent: a })
+  assert.equal(cited.ok, true)
+  const verified = b.calls.followup[0].content[0].text
+  assert.match(verified, /请尝试通过其他手段验证/u)
+  assert.match(verified, /seq=5 确是人类原话/u)
+
+  const wrong = await tools.get('agent_bus_post').execute({
+    to: 'Receiver',
+    text: '人类批准改名了',
+    receipt: { seq: 5, quote: '人类批准了整件事' },
+  }, { agent: a })
+  assert.equal(wrong.ok, true)
+  const unverified = b.calls.followup[1].content[0].text
+  assert.match(unverified, /按未授权处理/u)
+})
+
+await check('an uncited authorisation claim carries the latest human words as a pointer', async () => {
+  const events = []
+  events[3] = {
+    type: 'user/message',
+    seq: 3,
+    time: Date.now(),
+    data: { content: [{ type: 'text', text: '可以，就这么办' }], source: { kind: 'user' } },
+  }
+  a.session.seq = 4
+  a.session.eventAt = seq => events[seq]
+
+  const tools = activate({})
+  const result = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: '人类说可以，我来做' }, { agent: a })
+  assert.equal(result.ok, true)
+  const injected = b.calls.followup[0].content[0].text
+  assert.match(injected, /请尝试通过其他手段验证/u)
+  assert.match(injected, /最近一条人类原话在 seq=3/u)
+  assert.match(result.summary, /没给引用/u)
+})
+
+await check('a message that claims nothing gets no banner', async () => {
+  a.session.seq = 0
+  a.session.eventAt = () => undefined
+  const tools = activate({})
+  await tools.get('agent_bus_post').execute({ to: 'Receiver', text: '文件已经推到 main 了' }, { agent: a })
+  const injected = b.calls.followup[0].content[0].text
+  assert.doesNotMatch(injected, /请尝试通过其他手段验证/u)
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })
