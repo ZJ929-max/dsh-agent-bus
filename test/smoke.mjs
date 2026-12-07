@@ -570,5 +570,15 @@ await check('two sessions with the same readable handle do get markers', async (
   assert.equal(hits.length, 2)
 })
 
+await check('broadcast sends one body to many peers in one call, and reports the misses', async () => {
+  const tools = activate({})
+  const res = await tools.get('agent_bus_broadcast').execute({ to: ['Receiver', 'Third', 'Nobody'], text: 'notice' }, { agent: a })
+  assert.match(res.summary, /已投递 2 个会话/u)
+  assert.match(res.summary, /Nobody/u)
+  assert.equal(b.calls.inject.length, 1)
+  assert.equal(c.calls.inject.length, 1)
+  assert.doesNotMatch(b.calls.inject[0].content[0].text, /$undefined/u)
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })
