@@ -388,14 +388,27 @@ await check('clearing a name falls back to the title', async () => {
   assert.equal(posted.ok, true)
 })
 
-await check('a row is 名字（标记）· 状态 — the job title is not repeated', async () => {
+await check('a row is 名字 · 状态 — the marker appears only when the handle repeats', async () => {
   const tools = activate({})
   await tools.get('agent_bus_name').execute({ name: '小账房' }, { agent: b })
   await tools.get('agent_bus_post').execute({ to: '小账房', text: 'hello' }, { agent: a })
   const status = await tools.get('agent_bus_status').execute({}, { agent: a })
-  assert.match(status.summary, /小账房（标记/u)
+  assert.match(status.summary, /- 小账房 · /u)
+  assert.doesNotMatch(status.summary, /小账房（/u)
+  // Unnamed but readable and unique: the title alone is enough, no marker.
+  assert.match(status.summary, /- Third · /u)
+  assert.doesNotMatch(status.summary, /Third（/u)
   assert.doesNotMatch(status.summary, /Receiver/u)
-  const inbox = await tools.get('agent_bus_inbox').execute({ includeMessages: false }, { agent: b })
+
+  // The envelope follows the same rule: a named sender needs no marker.
+  await tools.get('agent_bus_post').execute({ to: '小账房', text: 'from the third' }, { agent: c })
+  await tools.get('agent_bus_name').execute({ name: '第三' }, { agent: c })
+  await tools.get('agent_bus_post').execute({ to: '小账房', text: 'named sender' }, { agent: c })
+  const inbox = await tools.get('agent_bus_inbox').execute({}, { agent: b })
+  assert.match(inbox.summary, /from 第三 · /u)
+  assert.doesNotMatch(inbox.summary, /from 第三（/u)
+  assert.doesNotMatch(inbox.summary, /from Third（/u)
+  assert.match(inbox.summary, /from Third · /u)
   assert.match(inbox.summary, /You are: 小账房/u)
 })
 
@@ -545,6 +558,16 @@ await check('a citation that is off by a few events still verifies, and says whe
   const injected = b.calls.followup[0].content[0].text
   assert.match(injected, /seq=10 确是人类原话/u)
   assert.match(injected, /你引的是 seq=13/u)
+})
+
+await check('two sessions with the same readable handle do get markers', async () => {
+  const twin1 = fakeAgent('session-hhhh1111', '同名会话')
+  const twin2 = fakeAgent('session-hhhh2222', '同名会话')
+  registry.push(twin1, twin2)
+  const tools = activate({})
+  const status = await tools.get('agent_bus_status').execute({}, { agent: a })
+  const hits = status.summary.match(/同名会话（标记 [0-9a-f]{4}）/gu) || []
+  assert.equal(hits.length, 2)
 })
 
 console.log(`smoke: ${passed} checks passed`)
