@@ -100,7 +100,7 @@ await check('default wake delivers with followup and returns a receipt', async (
   assert.ok(result.messageId)
   assert.equal(b.calls.followup.length, 1)
   assert.equal(b.calls.inject.length, 0)
-  assert.match(result.summary, /followup/)
+  assert.match(result.summary, /已唤醒/)
 })
 
 await check('wake:false injects without starting a turn', async () => {
