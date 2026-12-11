@@ -65,8 +65,8 @@ export const Config = buildConfig(Schema => Schema.object({
     .description('状态目录使用的 profile 名；自动识别不到时填它（例如 desktop）。留空则自动判断。'),
   maxAutoHops: Schema.natural().default(3).min(1).max(20)
     .description('同一对会话连续自动往返的上限（跳）。'),
-  chainCooldownMinutes: Schema.natural().default(10).min(1).max(1440)
-    .description('超过上限后自动恢复的冷却时间（分钟）。'),
+  chainCooldownMinutes: Schema.natural().default(3).min(1).max(1440)
+    .description('超过上限后自动恢复的冷却时间（分钟）。默认 3：10 分钟太久，一段被打断的对话等不了那么长。'),
   wakeWindowMinutes: Schema.natural().default(10).min(1).max(1440)
     .description('扇出预算的滑动窗口（分钟）。'),
   maxPeersPerWindow: Schema.natural().default(12).min(1).max(200)
@@ -97,7 +97,7 @@ const MAX_AUTO_HOPS = 3
  * How long a paused chain stays paused. After this, the next post starts a fresh
  * chain by itself — the budget is a rate limit, not a permanent muzzle.
  */
-const CHAIN_COOLDOWN_MS = 10 * 60 * 1000
+const CHAIN_COOLDOWN_MS = 3 * 60 * 1000
 /**
  * Fan-out budget per sender. The per-pair cap bounds a conversation; this bounds
  * a broadcast: one session must not be able to wake every peer it can see, since
@@ -1630,7 +1630,10 @@ export function apply(ctx, config = {}) {
         statusAfter = live.status
         const targetState = stateOf(chain, target.id, selfId)
         targetState.depth = depth
-        targetState.woken = wake || statusBefore === 'running'
+        // A delivery counts as continuing the exchange only when this call meant
+        // to start one: `wake:false` is a notice, not a turn, so it must not
+        // inflate the hop counter of a busy peer.
+        targetState.woken = wake || (wantedWake && statusBefore === 'running')
         targetState.chainStartedAt = depth === 0 ? now : (self.chainStartedAt || now)
         // `mode` records the call we made; it is not a claim about what the peer
         // will do with it. What we can observe (status) is reported separately.
