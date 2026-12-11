@@ -580,5 +580,24 @@ await check('broadcast sends one body to many peers in one call, and reports the
   assert.doesNotMatch(b.calls.inject[0].content[0].text, /$undefined/u)
 })
 
+await check('a closed session still gets mail: queued now, delivered when it is opened again', async () => {
+  const tools = activate({})
+  const offline = fakeAgent('session-iiii6666', 'Closed One')
+  registry.push(offline)
+  await tools.get('agent_bus_post').execute({ to: 'Closed One', text: 'first' }, { agent: a })
+  registry.splice(registry.indexOf(offline), 1)
+
+  const queued = await tools.get('agent_bus_post').execute({ to: '6666', text: 'while away' }, { agent: a })
+  assert.equal(queued.ok, true)
+  assert.equal(queued.mode, 'queued')
+  assert.match(queued.summary, /已排队/u)
+
+  registry.push(offline)
+  const handler = tools.handlers.get('agent/created')[0]
+  handler({ agent: offline })
+  const last = offline.calls.inject.at(-1).content[0].text
+  assert.match(last, /while away/u)
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })

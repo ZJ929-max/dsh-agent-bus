@@ -947,7 +947,51 @@ function resolvePeer(agents, raw, selfId) {
   if (exact) return exact
   const byPrefix = others.filter(peer => peer.id.startsWith(to))
   if (byPrefix.length === 1) return byPrefix[0]
+  // Not live: a CLOSED session can still be addressed by its name or marker, and
+  // the message is queued for the moment it is opened again. Only sessions this
+  // bus has seen before are known — there is nothing to address a stranger by.
+  const offline = offlinePeers(others.map(peer => peer.id), selfId)
+  const offlineName = offline.filter(peer => peer.name && peer.name.toLowerCase() === needle)
+  if (offlineName.length === 1) return offlineName[0]
+  if (offlineName.length > 1) {
+    throw new Error(`agent_bus_post: two closed sessions are both named "${to}":\n${offlineName.map(peerLine).join('\n')}\nUse the 4-character marker to pick one.`)
+  }
+  const offlineRef = /^[0-9a-f]{4}$/.test(needle) ? offline.filter(peer => refOf(peer.id) === needle) : []
+  if (offlineRef.length === 1) return offlineRef[0]
+  const offlineId = offline.find(peer => peer.id === to)
+  if (offlineId) return offlineId
+  const offlinePrefix = offline.filter(peer => peer.id.startsWith(to))
+  if (offlinePrefix.length === 1) return offlinePrefix[0]
   throw new Error(`agent_bus_post: no live session matches "${to}".${directory}`)
+}
+
+/**
+ * Sessions the bus has seen before but that are not loaded right now: their name
+ * (if they set one) and their id, both from the bus's own state directory. A
+ * message to one of them is queued, not refused — `agent/created` delivers it
+ * when the session is opened again.
+ * @param liveIds - ids currently loaded.
+ * @param selfId - the caller's own session id.
+ * @returns entries shaped like peers, with `offline: true`.
+ */
+function offlinePeers(liveIds, selfId) {
+  const seen = new Set(liveIds)
+  const out = []
+  const add = (id, name) => {
+    if (!id || id === selfId || seen.has(id)) return
+    if (out.some(peer => peer.id === id)) return
+    out.push({ id, name: name || '', title: '', status: 'offline', offline: true, duplicated: false })
+  }
+  for (const [id, entry] of Object.entries(nameBook)) add(id, entry && entry.name ? entry.name : '')
+  try {
+    for (const file of fs.readdirSync(busDir())) {
+      const match = /^inbox-(.+)\.json$/.exec(file)
+      if (match) add(match[1], '')
+    }
+  } catch {
+    // No state directory yet: only names are known.
+  }
+  return out
 }
 
 /**
@@ -1609,13 +1653,16 @@ export function apply(ctx, config = {}) {
       savePairs(chain)
 
       const marker = refOf(target.id)
-      const label = target.name || (target.title ? shortName(target.title) : '未命名会话')
+      const label = target.name || (target.title ? shortName(target.title) : (target.offline ? `已关闭会话 ${marker}` : '未命名会话'))
       const channel = mode === 'followup'
         ? '已唤醒（新开一轮）'
         : mode === 'inject'
           ? 'inject (no wake)'
-          : 'queued（对方不在线）'
+          : '已排队（会话未加载）'
       const notes = []
+      if (!live) {
+        notes.push('对方会话当前没有加载：消息已存进它的信箱，等它重新打开时自动送达（不唤醒）。')
+      }
       if (attestation) {
         notes.push(attestation.status === 'verified'
           ? `这条声称人类授权：已回读到发送方 seq=${attestation.seq} 的人类原话，随消息附带「请自行复核」。`
