@@ -1,19 +1,24 @@
 {
   "name": "dsh-agent-bus",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "private": true,
   "type": "module",
   "description": "Cross-session messaging inside one DSH profile: agent_bus_post / agent_bus_inbox / agent_bus_status / agent_bus_name. Each session can carry a short name; the title states the job, the 4-character marker stays the collision layer.",
   "license": "MPL-2.0",
-  "repository": { "type": "git", "url": "git+https://github.com/ZJ929-max/dsh-agent-bus.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZJ929-max/dsh-agent-bus.git"
+  },
   "homepage": "https://github.com/ZJ929-max/dsh-agent-bus#readme",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "index.js",
+    "client.js",
     "lib",
     "cordis.patch.yml",
     "README.md",
@@ -24,6 +29,16 @@
     "icon.svg"
   ],
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  },
+  "scripts": {
+    "review:gate": "node scripts/check-ecosystem-review.mjs"
   }
 }

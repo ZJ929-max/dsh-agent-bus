@@ -1,0 +1,339 @@
+/**
+ * Client half of dsh-agent-bus: a 「私信」 button in the composer tool row.
+ *
+ * Click it, pick a recipient from the live sessions, type the message, send.
+ * The Host route does the same private delivery as agent_bus_post({private:true}):
+ * in-process memory only, never written to the shared bus directory, numbered
+ * #p1, #p2… — a third session looking that number up gets the same "no such
+ * message" as for a number that never existed. Nothing here goes through a model.
+ *
+ * @module dsh-agent-bus/client
+ */
+
+window.__ModuleLoader__.load({
+  id: 'dsh-agent-bus',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+
+    /** Authenticated host route; it keeps the /api prefix. */
+    const ROUTE = '/api/local/dsh-agent-bus/private'
+
+    /** Copy keyed by interface language. */
+    const STRINGS = {
+      en: {
+        trigger: 'Private',
+        heading: 'Private message',
+        hint: 'Only the recipient can see it. It is kept in memory only (gone after a restart) and never enters the shared bus files or numbers.',
+        to: 'To',
+        noPeers: 'No other session is loaded right now.',
+        text: 'Message',
+        placeholder: 'Type the private message…',
+        wake: 'Wake the recipient (opens a new turn)',
+        send: 'Send',
+        sending: 'Sending…',
+        cancel: 'Close',
+        empty: 'Type the message first.',
+        noTarget: 'Pick a recipient first.',
+        ok: 'Private message sent.',
+        failed: 'Could not send it. Try again.',
+      },
+      zh: {
+        trigger: '私信',
+        heading: '私密消息',
+        hint: '只有对方能看到。只存在总线进程内存里（重启即失），不写盘、不进公共账本与公共编号。',
+        to: '发给',
+        noPeers: '目前没有其他已加载的会话。',
+        text: '正文',
+        placeholder: '输入只想让对方看到的内容…',
+        wake: '唤醒对方（开新一轮）',
+        send: '发送',
+        sending: '发送中…',
+        cancel: '关闭',
+        empty: '先写正文。',
+        noTarget: '先选收件人。',
+        ok: '私密消息已发出（只有对方能看到）。',
+        failed: '发送失败，请重试。',
+      },
+    }
+
+    /** Resolve the dictionary for the current interface language. */
+    function strings() {
+      const language = typeof navigator === 'object' && typeof navigator.language === 'string'
+        ? navigator.language
+        : 'en'
+      return language.toLowerCase().startsWith('zh') ? STRINGS.zh : STRINGS.en
+    }
+
+    /** Styles for this entry only; every colour is a theme token. */
+    const styles = {
+      root: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '6px',
+        padding: '2px 2px 0',
+        maxWidth: '440px',
+        font: 'inherit',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
+      trigger: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        alignSelf: 'flex-start',
+        padding: '2px 8px',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '999px',
+        background: 'transparent',
+        color: 'inherit',
+        font: 'inherit',
+        fontSize: '12px',
+        lineHeight: '18px',
+        cursor: 'pointer',
+      },
+      panel: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        padding: '10px',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '12px',
+        background: 'var(--dsw-alias-bg-layer-1)',
+        color: 'var(--dsw-alias-label-primary)',
+      },
+      heading: { fontSize: '12px', fontWeight: '600', lineHeight: '18px' },
+      hint: { fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-secondary)' },
+      label: { fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-secondary)' },
+      select: {
+        width: '100%',
+        boxSizing: 'border-box',
+        padding: '5px 8px',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '8px',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontSize: '13px',
+        lineHeight: '20px',
+      },
+      input: {
+        width: '100%',
+        minHeight: '64px',
+        maxHeight: '180px',
+        resize: 'vertical',
+        boxSizing: 'border-box',
+        padding: '8px 10px',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '8px',
+        background: 'var(--dsw-alias-bg-base)',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        fontSize: '13px',
+        lineHeight: '20px',
+        outline: 'none',
+      },
+      check: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' },
+      row: { display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px' },
+      note: { marginRight: 'auto', fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-secondary)' },
+      ok: { marginRight: 'auto', fontSize: '11px', lineHeight: '16px', color: 'var(--dsw-alias-label-secondary)' },
+      ghost: {
+        padding: '4px 10px',
+        border: '1px solid transparent',
+        borderRadius: '8px',
+        background: 'transparent',
+        color: 'var(--dsw-alias-label-secondary)',
+        font: 'inherit',
+        fontSize: '12px',
+        lineHeight: '18px',
+        cursor: 'pointer',
+      },
+      primary: {
+        padding: '4px 12px',
+        border: '1px solid transparent',
+        borderRadius: '8px',
+        background: 'var(--dsw-alias-brand-primary)',
+        color: 'var(--dsw-alias-bg-base)',
+        font: 'inherit',
+        fontSize: '12px',
+        lineHeight: '18px',
+        fontWeight: '600',
+        cursor: 'pointer',
+      },
+    }
+
+    /** The composer tool-row entry: a compact 「私信」 button that opens a small form. */
+    function PrivateEntry(props) {
+      const [open, setOpen] = React.useState(false)
+      const [peers, setPeers] = React.useState([])
+      const [loaded, setLoaded] = React.useState(false)
+      const [to, setTo] = React.useState('')
+      const [text, setText] = React.useState('')
+      const [wake, setWake] = React.useState(true)
+      const [busy, setBusy] = React.useState(false)
+      const [note, setNote] = React.useState('')
+      const [done, setDone] = React.useState('')
+      const inputRef = React.useRef(null)
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const copy = strings()
+
+      React.useEffect(() => {
+        if (!open) return undefined
+        let live = true
+        setNote('')
+        fetch(`${ROUTE}?sessionId=${encodeURIComponent(sessionId)}`, { credentials: 'include' })
+          .then((response) => (response.ok ? response.json() : null))
+          .then((body) => {
+            if (!live) return
+            const list = Array.isArray(body?.sessions) ? body.sessions : []
+            setPeers(list)
+            setLoaded(true)
+            setTo((current) => (current && list.some((peer) => peer.to === current)) ? current : (list[0]?.to ?? ''))
+          })
+          .catch(() => { if (live) setLoaded(true) })
+        return () => { live = false }
+      }, [open, sessionId])
+
+      React.useEffect(() => {
+        if (open && loaded && inputRef.current !== null) inputRef.current.focus()
+      }, [open, loaded])
+
+      const close = () => {
+        setOpen(false)
+        setNote('')
+        setDone('')
+        setText('')
+      }
+
+      const send = async () => {
+        if (busy) return
+        if (sessionId === '') { setNote(copy.failed); return }
+        if (to === '') { setNote(copy.noTarget); return }
+        if (text.trim().length === 0) { setNote(copy.empty); return }
+        setBusy(true)
+        setNote('')
+        setDone('')
+        try {
+          const response = await fetch(ROUTE, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, to, text, wake }),
+          })
+          const body = await response.json().catch(() => ({}))
+          if (body?.ok === true) {
+            setText('')
+            setDone(copy.ok)
+            return
+          }
+          setNote(typeof body?.error === 'string' && body.error.length > 0 ? body.error : copy.failed)
+        } catch {
+          setNote(copy.failed)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const onKeyDown = (event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          close()
+          return
+        }
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault()
+          void send()
+        }
+      }
+
+      if (!open) {
+        return h(
+          'div',
+          { style: styles.root },
+          h(
+            'button',
+            {
+              type: 'button',
+              style: styles.trigger,
+              title: copy.hint,
+              onClick: () => setOpen(true),
+            },
+            h('span', { 'aria-hidden': true, style: { fontSize: '13px', lineHeight: '14px' } }, '🔒'),
+            h('span', null, copy.trigger),
+          ),
+        )
+      }
+
+      return h(
+        'div',
+        { style: styles.root },
+        h(
+          'div',
+          { style: styles.panel },
+          h('div', { style: styles.heading }, copy.heading),
+          h('div', { style: styles.hint }, copy.hint),
+          h('label', { style: styles.label }, copy.to),
+          peers.length === 0
+            ? h('div', { style: styles.hint }, copy.noPeers)
+            : h(
+                'select',
+                {
+                  style: styles.select,
+                  value: to,
+                  onChange: (event) => setTo(event.target.value),
+                },
+                ...peers.map((peer) => h('option', { key: peer.to, value: peer.to }, peer.label)),
+              ),
+          h('label', { style: styles.label }, copy.text),
+          h('textarea', {
+            ref: inputRef,
+            style: styles.input,
+            value: text,
+            placeholder: copy.placeholder,
+            spellCheck: false,
+            onInput: (event) => setText(event.target.value),
+            onKeyDown,
+          }),
+          h(
+            'label',
+            { style: styles.check },
+            h('input', {
+              type: 'checkbox',
+              checked: wake,
+              onChange: (event) => setWake(event.target.checked),
+            }),
+            h('span', null, copy.wake),
+          ),
+          h(
+            'div',
+            { style: styles.row },
+            done.length > 0 ? h('div', { style: styles.ok }, done) : null,
+            note.length > 0 ? h('div', { style: styles.note }, note) : null,
+            h('button', { type: 'button', style: styles.ghost, onClick: close, disabled: busy }, copy.cancel),
+            h(
+              'button',
+              { type: 'button', style: styles.primary, onClick: () => void send(), disabled: busy },
+              busy ? copy.sending : copy.send,
+            ),
+          ),
+        ),
+      )
+    }
+
+    return {
+      inject: ['slots'],
+      apply(ctx) {
+        ctx.slots.inject('conversation.input.left', () =>
+          ctx.slots.register(
+            {
+              name: 'conversation.input.left',
+              id: 'agent-bus-private',
+              order: 45,
+              label: () => strings().trigger,
+            },
+            PrivateEntry,
+          ),
+        )
+      },
+    }
+  },
+})

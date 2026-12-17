@@ -56,6 +56,7 @@ function activate(config) {
   const tools = new Map()
   const handlers = new Map()
   const commands = new Map()
+  const routes = new Map()
   const ctx = {
     on: (event, handler) => {
       const list = handlers.get(event) || []
@@ -79,11 +80,18 @@ function activate(config) {
           effect: (fn) => fn(),
         })
       }
+      if (Array.isArray(deps) && deps.includes('connection')) {
+        callback({
+          connection: { fetch: { register: (definition) => { routes.set(definition.path, definition); return () => {} } } },
+          effect: (fn) => fn(),
+        })
+      }
     },
   }
   apply(ctx, config)
   tools.handlers = handlers
   tools.commands = commands
+  tools.routes = routes
   return tools
 }
 
@@ -715,6 +723,38 @@ await check('the human sends a private message directly with /bus-private', asyn
   assert.equal(bad.kind, 'error')
   const usage = await cmd.handler({ agent: a, rawInput: '' })
   assert.equal(usage.kind, 'error')
+})
+
+await check('the web 私信 route lists peers and sends a private message', async () => {
+  const tools = activate({})
+  const route = tools.routes.get('/api/local/dsh-agent-bus/private')
+  assert.ok(route, 'the private-message route should be registered')
+  const base = 'http://local/api/local/dsh-agent-bus/private'
+  const listRes = await route.fetch(new Request(`${base}?sessionId=${encodeURIComponent(a.id)}`))
+  const list = await listRes.json()
+  assert.equal(list.ok, true)
+  assert.ok(list.sessions.some(session => session.to === b.id && typeof session.label === 'string'))
+  assert.ok(!list.sessions.some(session => session.to === a.id))
+
+  const res = await route.fetch(new Request(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: a.id, to: b.id, text: '界面发的私密内容', wake: false }),
+  }))
+  const body = await res.json()
+  assert.equal(body.ok, true)
+  assert.match(body.summary, /#p1 →/u)
+  assert.doesNotMatch(body.summary, /界面发的私密内容/u)
+  assert.equal(b.calls.inject.length, 1)
+  assert.equal(b.calls.followup.length, 0)
+  assert.match(b.calls.inject[0].content[0].text, /界面发的私密内容/u)
+
+  const bad = await route.fetch(new Request(base, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: a.id, to: b.id, text: '   ' }),
+  }))
+  assert.equal((await bad.json()).ok, false)
 })
 
 console.log(`smoke: ${passed} checks passed`)

@@ -2260,4 +2260,74 @@ export function apply(ctx, config = {}) {
       // commands service 不存在（无 UI 运行）：没有斜杠入口，工具照常。
     }
   }
+
+  // ── 用户侧入口（Web 界面）：输入框旁的「私信」按钮调用这个本机路由 ──────────
+  // GET  → 可选收件人列表（当前已加载的会话 + 已命名但离线的会话）
+  // POST → { sessionId, to, text, wake } 直接由该会话的 agent 发一条私密消息
+  // 和 /bus-private 走同一个 postTool.execute({private:true})：不经过模型、
+  // 不写盘、编号 #p1…；正文只在这一次请求里传递，不落任何日志。
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['connection'], (scoped) => {
+        const connection = scoped.connection
+        if (!connection || !connection.fetch || typeof connection.fetch.register !== 'function') return
+        const reply = (payload, status = 200) => new Response(JSON.stringify(payload), {
+          status,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+        })
+        scoped.effect(() => connection.fetch.register({
+          path: '/api/local/dsh-agent-bus/private',
+          methods: ['GET', 'HEAD', 'POST'],
+          requestBody: 'buffered',
+          fetch: async (request) => {
+            try {
+              if (request.method === 'GET' || request.method === 'HEAD') {
+                let selfId = ''
+                try { selfId = new URL(request.url).searchParams.get('sessionId') || '' } catch {}
+                const live = peersOf(ctx.agents, selfId)
+                const sessions = live.map(peer => ({
+                  to: peer.id,
+                  label: peer.name && peer.title && peer.name !== peer.title
+                    ? `${peer.name}（${shortName(peer.title)}）`
+                    : (peer.name || shortName(peer.title || '未命名会话')),
+                  online: true,
+                }))
+                const known = new Set([selfId, ...live.map(peer => peer.id)])
+                for (const peer of offlinePeers(known, selfId)) {
+                  if (!peer.name) continue
+                  sessions.push({ to: peer.id, label: `${peer.name}（未加载）`, online: false })
+                }
+                return reply({ ok: true, sessions })
+              }
+              if (request.method !== 'POST') return reply({ ok: false, error: 'method not allowed' }, 405)
+              let body
+              try {
+                body = await request.json()
+              } catch {
+                return reply({ ok: false, error: 'invalid body' }, 400)
+              }
+              const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : ''
+              const to = typeof body?.to === 'string' ? body.to : ''
+              const text = typeof body?.text === 'string' ? body.text : ''
+              if (!sessionId) return reply({ ok: false, error: 'no session' }, 400)
+              if (!to) return reply({ ok: false, error: 'no recipient' }, 400)
+              if (!text.trim()) return reply({ ok: false, error: 'empty message' }, 400)
+              const agent = ctx.agents.get(sessionId)
+              if (!agent) return reply({ ok: false, error: '当前会话未加载' }, 400)
+              try {
+                const result = await postTool.execute({ to, text, private: true, wake: body.wake !== false }, { agent })
+                return reply({ ok: true, summary: String(result?.summary || '') })
+              } catch (err) {
+                return reply({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)
+              }
+            } catch (err) {
+              return reply({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500)
+            }
+          },
+        }), 'agent-bus: private message route')
+      })
+    } catch {
+      // connection service 不存在（无 Web 宿主）：没有界面入口，工具照常。
+    }
+  }
 }
