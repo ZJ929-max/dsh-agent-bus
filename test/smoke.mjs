@@ -800,12 +800,12 @@ await check('隐藏信息 (hidden) goes only into the recipient model context, o
   }
   const section = tools.sections.get('agent-bus:hidden-notes')
   assert.ok(section, 'the hidden-notes system prompt section should be registered')
-  const forB = section.text({ agent: b })
+  const forB = section.text({ session: { id: b.id } })
   assert.match(forB, /暗号是 7/u)
-  assert.equal(section.text({ agent: a }), '')
+  assert.equal(section.text({ session: { id: a.id } }), '')
   // After the step's assembly, pre-step clears it: it is shown once only.
   tools.handlers.get('agent/pre-step')[0]({ agent: b }, () => {})
-  assert.equal(section.text({ agent: b }), '')
+  assert.equal(section.text({ session: { id: b.id } }), '')
   // Not in the inbox: no #p1 appears for the recipient.
   let err = ''
   try { await tools.get('agent_bus_inbox').execute({ message: 'p1' }, { agent: b }) } catch (error) { err = error.message }
@@ -824,8 +824,8 @@ await check('the hidden-message switch command delivers a hidden note to the cur
   assert.equal(b.calls.inject.length, 0)
   assert.equal(b.calls.followup.length, 0)
   const section = tools.sections.get('agent-bus:hidden-notes')
-  assert.match(section.text({ agent: b }), /悄悄告诉你：明天放假/u)
-  assert.equal(section.text({ agent: a }), '')
+  assert.match(section.text({ session: { id: b.id } }), /悄悄告诉你：明天放假/u)
+  assert.equal(section.text({ session: { id: a.id } }), '')
   const bad = await cmd.handler({ agent: b, rawInput: '   ' })
   assert.equal(bad.kind, 'error')
 })

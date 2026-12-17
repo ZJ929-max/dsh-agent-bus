@@ -1453,7 +1453,11 @@ export function apply(ctx, config = {}) {
       order: 880,
       text: (assembleContext) => {
         try {
-          const id = assembleContext && assembleContext.agent ? String(assembleContext.agent.id) : ''
+          // DSH 的装配上下文只有 session（没有 agent）；用 session.id 找隐藏消息。
+          // 旧版读 assembleContext.agent → 永远是 undefined → 小节永远为空，
+          // 所以模型根本看不到隐藏消息。
+          const sess = assembleContext && assembleContext.session
+          const id = sess && sess.id !== undefined && sess.id !== null ? String(sess.id) : ''
           const notes = hiddenNotes.get(id)
           if (!notes || notes.length === 0) return ''
           return [
