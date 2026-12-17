@@ -599,5 +599,85 @@ await check('a closed session still gets mail: queued now, delivered when it is 
   assert.match(last, /while away/u)
 })
 
+await check('a private message reaches only its recipient and leaves nothing on disk', async () => {
+  const tools = activate({})
+  const before = fs.existsSync(busDir) ? fs.readdirSync(busDir).sort().join(',') : ''
+  const sent = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: '只给你看：口令是 42', private: true }, { agent: a })
+  assert.equal(sent.ok, true)
+  assert.match(sent.summary, /#p1 →/u)
+
+  // The recipient gets it, with a private mark and its own number.
+  assert.equal(b.calls.followup.length, 1)
+  const delivered = b.calls.followup[0].content[0].text
+  assert.match(delivered, /只给你看：口令是 42/u)
+  assert.match(delivered, /私密消息/u)
+  assert.match(delivered, /agent_bus_inbox\(\{message:"p1"\}\)/u)
+
+  // Nothing was written to the shared bus directory.
+  const after = fs.existsSync(busDir) ? fs.readdirSync(busDir).sort().join(',') : ''
+  assert.equal(after, before)
+  if (fs.existsSync(busDir)) {
+    for (const f of fs.readdirSync(busDir)) {
+      assert.ok(!fs.readFileSync(path.join(busDir, f), 'utf8').includes('口令是 42'), `${f} leaked the private body`)
+    }
+  }
+
+  // A third session asking for #p1 gets the same answer as for a number that never existed.
+  let unknownErr = ''
+  try { await tools.get('agent_bus_inbox').execute({ message: 'p999' }, { agent: c }) } catch (e) { unknownErr = e.message }
+  let privateErr = ''
+  try { await tools.get('agent_bus_inbox').execute({ message: 'p1' }, { agent: c }) } catch (e) { privateErr = e.message }
+  assert.match(unknownErr, /no message/u)
+  assert.equal(privateErr.replace('"p1"', '"<x>"'), unknownErr.replace('"p999"', '"<x>"'))
+  // ...and nothing in the third session's list hints that a private message exists.
+  const thirdList = await tools.get('agent_bus_inbox').execute({}, { agent: c })
+  assert.doesNotMatch(thirdList.summary, /口令|私密|p1/u)
+
+  // The recipient can re-read it by its private number and see it marked private.
+  const reread = await tools.get('agent_bus_inbox').execute({ message: 'p1' }, { agent: b })
+  assert.match(reread.summary, /口令是 42/u)
+  assert.match(reread.summary, /#p1/u)
+  const listing = await tools.get('agent_bus_inbox').execute({}, { agent: b })
+  assert.match(listing.summary, /#p1 · 私密/u)
+  assert.match(listing.summary, /1 message\(s\) kept, 1 unread/u)
+})
+
+await check('private messages do not consume public numbers and do not show up for others', async () => {
+  const tools = activate({})
+  const pub1 = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: 'public one' }, { agent: a })
+  const priv = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: 'secret stuff', private: true }, { agent: a })
+  const pub2 = await tools.get('agent_bus_post').execute({ to: 'Receiver', text: 'public two' }, { agent: a })
+  assert.ok(pub1.n > 0)
+  assert.equal(priv.n, 0)
+  assert.equal(priv.p, 1)
+  // Public numbering is consecutive: the private message took no public number.
+  assert.equal(pub2.n, pub1.n + 1)
+
+  // Sender's own view counts the private exchange; a third session sees nothing.
+  const own = await tools.get('agent_bus_status').execute({}, { agent: a })
+  assert.match(own.summary, /历史：已发 3 \/ 已收 0/u)
+  const third = await tools.get('agent_bus_status').execute({}, { agent: c })
+  assert.doesNotMatch(third.summary, /secret|私密/u)
+  assert.match(third.summary, /与你的关系：未往来/u)
+})
+
+await check('private mail to an offline session waits in memory and is delivered when it loads', async () => {
+  const tools = activate({})
+  const d = fakeAgent('session-pppp7777', 'Offline One')
+  registry.push(d)
+  await tools.get('agent_bus_post').execute({ to: 'Offline One', text: 'hello' }, { agent: a })
+  registry.splice(registry.indexOf(d), 1)
+
+  const q = await tools.get('agent_bus_post').execute({ to: '7777', text: 'secret while away', private: true }, { agent: a })
+  assert.equal(q.mode, 'queued')
+  for (const f of fs.readdirSync(busDir)) {
+    assert.ok(!fs.readFileSync(path.join(busDir, f), 'utf8').includes('secret while away'), `${f} leaked`)
+  }
+
+  registry.push(d)
+  tools.handlers.get('agent/created')[0]({ agent: d })
+  assert.match(d.calls.inject.at(-1).content[0].text, /secret while away/u)
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })
