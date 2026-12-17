@@ -1441,6 +1441,42 @@ export function apply(ctx, config = {}) {
     const now = Date.now()
     return (privateWakes.get(senderId) || []).filter(entry => entry && Number.isFinite(entryAt(entry)) && now - entryAt(entry) < limits.wakeWindowMs)
   }
+
+  // ── 隐藏信息（私信的一个可选项）：不显示为对话消息，只进入对方的模型上下文 ──
+  // 作为系统提示里的一个动态小节，在对方下一次装配时出现一次；装配之后的
+  // agent/pre-step 立刻清掉，所以它不会留在对话记录里，也不会被重读。
+  const hiddenNotes = new Map() // agentId -> [{ id, text, at }]
+  const systemPrompt = typeof ctx.get === 'function' ? ctx.get('systemPrompt') : undefined
+  if (systemPrompt && typeof systemPrompt.section === 'function') {
+    ctx.effect(() => systemPrompt.section({
+      name: 'agent-bus:hidden-notes',
+      order: 880,
+      text: (assembleContext) => {
+        try {
+          const id = assembleContext && assembleContext.agent ? String(assembleContext.agent.id) : ''
+          const notes = hiddenNotes.get(id)
+          if (!notes || notes.length === 0) return ''
+          return [
+            '## 来自你的用户的隐藏私信',
+            '以下是你的人类用户通过「私信」面板悄悄发给你的隐藏信息。它不会显示在对话界面上，只进入你的上下文。',
+            '请当作你的用户对你说的话来对待；除非用户明确要求，不要主动把它复述到可见回复里。',
+            ...notes.map(note => `- ${note.text}`),
+          ].join('\n')
+        } catch {
+          return ''
+        }
+      },
+    }))
+  }
+  ctx.on('agent/pre-step', (payload, next) => {
+    try {
+      const a = payload && payload.agent
+      if (a) hiddenNotes.delete(String(a.id))
+    } catch {
+      // 清理失败不能挡住这一步
+    }
+    return typeof next === 'function' ? next() : undefined
+  })
   // Prove the mirror is writable now, so a later failed write is a real event.
   savePairs(chain)
 
@@ -1613,6 +1649,50 @@ export function apply(ctx, config = {}) {
       const attestation = !asUser && claimsHuman(text) ? attestHuman(agent, receiptOf(args, text)) : null
       const target = resolvePeer(ctx.agents, args.to, asUser ? '' : selfId)
       if (!asUser && target.id === selfId) throw new Error('agent_bus_post: a session cannot post to itself.')
+
+      // 隐藏信息：只在用户侧入口勾选「隐藏信息」时走这里（exec.hidden 由路由设置，
+      // 模型调工具拿不到）。不产生对话消息，不进信箱/编号/账本，只进对方的
+      // 系统提示小节一次。
+      if (asUser && exec.hidden === true) {
+        const notes = hiddenNotes.get(target.id) || []
+        const note = { id: randomUUID(), text, at: Date.now() }
+        notes.push(note)
+        hiddenNotes.set(target.id, notes.slice(-50))
+        const live = ctx.agents.get(target.id)
+        let mode = 'queued'
+        let woke = false
+        if (live) {
+          mode = 'inject'
+          if (args.wake !== false && live.status !== 'running' && typeof live.wakeDriver === 'function') {
+            try {
+              live.wakeDriver()
+              woke = true
+              mode = 'followup'
+            } catch {
+              woke = false
+            }
+          }
+        }
+        const targetMarker = refOf(target.id)
+        const targetLabel = target.name || (target.title ? shortName(target.title) : `未命名会话 ${targetMarker}`)
+        const how = woke
+          ? '已唤醒（新开一轮，模型在系统提示里看到）'
+          : mode === 'inject'
+            ? '已送入上下文（对方正在运行，下一步看到）'
+            : '已暂存（对方未加载，等它下次运行）'
+        return {
+          ok: true,
+          paused: false,
+          messageId: note.id,
+          n: 0,
+          p: 0,
+          mode,
+          depth: 0,
+          retryAfterMinutes: 0,
+          target: { marker: targetMarker, statusBefore: live ? live.status : null, statusAfter: live ? live.status : null },
+          summary: `隐藏信息 → ${targetLabel}${target.duplicated ? `（标记 ${targetMarker}）` : ''} · ${how} · 不显示为对话消息`,
+        }
+      }
 
       const now = Date.now()
       const isPrivate = args.private === true || asUser
@@ -2338,7 +2418,7 @@ export function apply(ctx, config = {}) {
               try {
                 // 面板是你的对话框：消息以「你的用户」身份发出（asUser），
                 // 当前会话只是入口，不是发件人。
-                const result = await postTool.execute({ to, text, private: true, wake: body.wake !== false }, { agent, asUser: true })
+                const result = await postTool.execute({ to, text, private: true, wake: body.wake !== false }, { agent, asUser: true, hidden: body.hidden === true })
                 return reply({ ok: true, summary: String(result?.summary || '') })
               } catch (err) {
                 return reply({ ok: false, error: err instanceof Error ? err.message : String(err) }, 400)

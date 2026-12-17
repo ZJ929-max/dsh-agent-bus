@@ -30,6 +30,7 @@ window.__ModuleLoader__.load({
         text: 'Message',
         placeholder: 'Type the private message…',
         wake: 'Wake the recipient (opens a new turn)',
+        hidden: 'Hidden info (not shown as a chat message — only enters the recipient\'s model context, once)',
         send: 'Send',
         sending: 'Sending…',
         cancel: 'Close',
@@ -47,6 +48,7 @@ window.__ModuleLoader__.load({
         text: '正文',
         placeholder: '输入只想让对方看到的内容…',
         wake: '唤醒对方（开新一轮）',
+        hidden: '隐藏信息（不显示为对方的对话消息，只进它的模型上下文一次）',
         send: '发送',
         sending: '发送中…',
         cancel: '关闭',
@@ -169,6 +171,7 @@ window.__ModuleLoader__.load({
       const [to, setTo] = React.useState('')
       const [text, setText] = React.useState('')
       const [wake, setWake] = React.useState(true)
+      const [hidden, setHidden] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
       const [done, setDone] = React.useState('')
@@ -217,7 +220,7 @@ window.__ModuleLoader__.load({
             method: 'POST',
             credentials: 'include',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ sessionId, to, text, wake }),
+            body: JSON.stringify({ sessionId, to, text, wake, hidden }),
           })
           const body = await response.json().catch(() => ({}))
           if (body?.ok === true) {
@@ -302,6 +305,16 @@ window.__ModuleLoader__.load({
               onChange: (event) => setWake(event.target.checked),
             }),
             h('span', null, copy.wake),
+          ),
+          h(
+            'label',
+            { style: styles.check },
+            h('input', {
+              type: 'checkbox',
+              checked: hidden,
+              onChange: (event) => setHidden(event.target.checked),
+            }),
+            h('span', null, copy.hidden),
           ),
           h(
             'div',

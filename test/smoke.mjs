@@ -39,6 +39,7 @@ function fakeAgent(id, title, status = 'idle') {
     calls: { inject: [], followup: [], logReads: 0 },
     inject(message) { this.calls.inject.push(message) },
     followup(message) { this.calls.followup.push(message) },
+    wakeDriver() { this.calls.wake = (this.calls.wake || 0) + 1 },
     session: {
       ownEvents: () => {
         agent.calls.logReads += 1
@@ -57,7 +58,9 @@ function activate(config) {
   const handlers = new Map()
   const commands = new Map()
   const routes = new Map()
+  const sections = new Map()
   const ctx = {
+    effect: (fn) => { fn(); return () => {} },
     on: (event, handler) => {
       const list = handlers.get(event) || []
       list.push(handler)
@@ -72,7 +75,7 @@ function activate(config) {
       get: (id) => registry.find(agent => String(agent.id) === String(id)),
       turnBoundaryOf: () => ({ lastTurn: 0, openTurnStartSeq: null }),
     },
-    get: () => undefined,
+    get: (name) => (name === 'systemPrompt' ? { section: (definition) => { sections.set(definition.name, definition); return () => {} } } : undefined),
     inject: (deps, callback) => {
       if (Array.isArray(deps) && deps.includes('commands')) {
         callback({
@@ -92,6 +95,7 @@ function activate(config) {
   tools.handlers = handlers
   tools.commands = commands
   tools.routes = routes
+  tools.sections = sections
   return tools
 }
 
@@ -106,6 +110,7 @@ const reset = () => {
     agent.calls.inject.length = 0
     agent.calls.followup.length = 0
     agent.calls.logReads = 0
+    agent.calls.wake = 0
   }
 }
 
@@ -773,6 +778,38 @@ await check('a model tool call cannot claim to be the human user', async () => {
   const delivered = b.calls.followup[0].content[0].text
   assert.match(delivered, /UNTRUSTED/u)
   assert.doesNotMatch(delivered, /来自你的用户|人类私信/u)
+})
+
+await check('隐藏信息 (hidden) goes only into the recipient model context, once, not as a chat message', async () => {
+  const tools = activate({})
+  const route = tools.routes.get('/api/local/dsh-agent-bus/private')
+  const res = await route.fetch(new Request('http://local/api/local/dsh-agent-bus/private', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionId: a.id, to: b.id, text: '暗号是 7', hidden: true, wake: true }),
+  }))
+  const body = await res.json()
+  assert.equal(body.ok, true)
+  assert.match(body.summary, /隐藏信息/u)
+  assert.equal(b.calls.inject.length, 0)
+  assert.equal(b.calls.followup.length, 0)
+  assert.equal(b.calls.wake, 1)
+
+  for (const f of fs.existsSync(busDir) ? fs.readdirSync(busDir) : []) {
+    assert.ok(!fs.readFileSync(path.join(busDir, f), 'utf8').includes('暗号是 7'))
+  }
+  const section = tools.sections.get('agent-bus:hidden-notes')
+  assert.ok(section, 'the hidden-notes system prompt section should be registered')
+  const forB = section.text({ agent: b })
+  assert.match(forB, /暗号是 7/u)
+  assert.equal(section.text({ agent: a }), '')
+  // After the step's assembly, pre-step clears it: it is shown once only.
+  tools.handlers.get('agent/pre-step')[0]({ agent: b }, () => {})
+  assert.equal(section.text({ agent: b }), '')
+  // Not in the inbox: no #p1 appears for the recipient.
+  let err = ''
+  try { await tools.get('agent_bus_inbox').execute({ message: 'p1' }, { agent: b }) } catch (error) { err = error.message }
+  assert.match(err, /no message/u)
 })
 
 console.log(`smoke: ${passed} checks passed`)
