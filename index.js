@@ -2354,6 +2354,29 @@ export function apply(ctx, config = {}) {
             }
           },
         }))
+        // 「隐藏消息」开关的落点：消息栏点按钮后，草稿开头出现 /bus-hidden，
+        // 用户直接输入正文并发送 —— 这条消息只作为隐藏提示进入【当前对话】的
+        // 模型上下文一次，不显示为对话消息、不入信箱、不进日志。
+        scoped.effect(() => scoped.commands.register({
+          definitionId: 'agent-bus/hidden',
+          name: 'bus-hidden',
+          recordInput: false,
+          description: '把这条消息作为隐藏消息发给当前对话（不显示为对话消息，只让当前对话的模型看到一次）',
+          input: { hint: '<正文>' },
+          handler: async (invocation) => {
+            try {
+              const agent = invocation && invocation.agent
+              if (!agent) return { kind: 'error', text: '没有可用的会话上下文。' }
+              const text = String(invocation.rawInput ?? '').trim()
+              if (!text) return { kind: 'error', text: '先写正文：点「隐藏消息」后直接输入内容再发送。' }
+              const result = await postTool.execute({ to: String(agent.id), text, private: true }, { agent, asUser: true, hidden: true })
+              const head = String(result && result.summary ? result.summary : '').split('\n')[0]
+              return { kind: 'success', text: `${head}\n（隐藏信息：不显示为对话消息，只进当前对话的模型上下文一次）` }
+            } catch (err) {
+              return { kind: 'error', text: err instanceof Error ? err.message : String(err) }
+            }
+          },
+        }))
       })
     } catch {
       // commands service 不存在（无 UI 运行）：没有斜杠入口，工具照常。

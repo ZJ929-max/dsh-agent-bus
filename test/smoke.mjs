@@ -812,5 +812,23 @@ await check('隐藏信息 (hidden) goes only into the recipient model context, o
   assert.match(err, /no message/u)
 })
 
+await check('the hidden-message switch command delivers a hidden note to the current conversation', async () => {
+  const tools = activate({})
+  const cmd = tools.commands.get('bus-hidden')
+  assert.ok(cmd, 'the /bus-hidden command should be registered')
+  assert.equal(cmd.recordInput, false)
+  const res = await cmd.handler({ agent: b, rawInput: '悄悄告诉你：明天放假' })
+  assert.equal(res.kind, 'success')
+  assert.match(res.text, /隐藏信息/u)
+  assert.equal(b.calls.wake, 1)
+  assert.equal(b.calls.inject.length, 0)
+  assert.equal(b.calls.followup.length, 0)
+  const section = tools.sections.get('agent-bus:hidden-notes')
+  assert.match(section.text({ agent: b }), /悄悄告诉你：明天放假/u)
+  assert.equal(section.text({ agent: a }), '')
+  const bad = await cmd.handler({ agent: b, rawInput: '   ' })
+  assert.equal(bad.kind, 'error')
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })

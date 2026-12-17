@@ -31,6 +31,8 @@ window.__ModuleLoader__.load({
         placeholder: 'Type the private message…',
         wake: 'Wake the recipient (opens a new turn)',
         hidden: 'Hidden info (not shown as a chat message — only enters the recipient\'s model context, once)',
+        hiddenToggle: 'Hidden message',
+        hiddenHint: 'Click, then type and send: the message is shown to this conversation\'s model only, once — not as a chat message.',
         send: 'Send',
         sending: 'Sending…',
         cancel: 'Close',
@@ -49,6 +51,8 @@ window.__ModuleLoader__.load({
         placeholder: '输入只想让对方看到的内容…',
         wake: '唤醒对方（开新一轮）',
         hidden: '隐藏信息（不显示为对方的对话消息，只进它的模型上下文一次）',
+        hiddenToggle: '隐藏消息',
+        hiddenHint: '点一下，再输入内容并发送：只让当前对话的模型看到一次，不显示为对话消息。',
         send: '发送',
         sending: '发送中…',
         cancel: '关闭',
@@ -332,9 +336,51 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 隐藏消息开关：在消息栏点一下，就往当前草稿最前面插入命令 `/bus-hidden `。
+     * 用户照常输入正文、按发送，这条内容就作为隐藏消息只进入【当前对话】的模型
+     * 上下文一次（不显示为对话消息、不入信箱）。不用选收件人 —— 想发给谁，
+     * 直接在左侧切到那个对话即可。
+     */
+    function HiddenToggle(props) {
+      const [armed, setArmed] = React.useState(false)
+      const copy = strings()
+      const arm = () => {
+        const actions = props && props.inputActions
+        if (actions && typeof actions.insertText === 'function') {
+          actions.insertText('/bus-hidden ', undefined)
+          setArmed(true)
+        }
+      }
+      return h(
+        'button',
+        {
+          type: 'button',
+          style: armed
+            ? { ...styles.trigger, borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)' }
+            : styles.trigger,
+          title: copy.hiddenHint,
+          onClick: arm,
+        },
+        h('span', { 'aria-hidden': true, style: { fontSize: '13px', lineHeight: '14px' } }, '🕶'),
+        h('span', null, copy.hiddenToggle),
+      )
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
+        ctx.slots.inject('conversation.input.left', () =>
+          ctx.slots.register(
+            {
+              name: 'conversation.input.left',
+              id: 'agent-bus-hidden',
+              order: 44,
+              label: () => strings().hiddenToggle,
+            },
+            HiddenToggle,
+          ),
+        )
         ctx.slots.inject('conversation.input.left', () =>
           ctx.slots.register(
             {
