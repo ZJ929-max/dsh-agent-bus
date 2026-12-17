@@ -1,5 +1,7 @@
 # agent-bus
 
+> **English:** Sessions in the same DeepSeek Harness profile can message each other — names, titles, and anti-ping-pong budgets.
+
 让**同一个 DSH profile 里不同的会话互相留言**：A 发一句给 B，B 在下一次模型步看到并回一条，A 再看到回复。本机进程内，不是远程主机。
 
 四个工具（加载时注册一次，不按条件增删）：
