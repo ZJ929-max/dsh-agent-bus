@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
       en: {
         trigger: 'Private',
         heading: 'Private message',
-        hint: 'Only the recipient can see it. It is kept in memory only (gone after a restart) and never enters the shared bus files or numbers.',
+        hint: 'Sent as your user (not as any session). Only the recipient can see it. It is kept in memory only (gone after a restart) and never enters the shared bus files or numbers.',
         to: 'To',
         noPeers: 'No other session is loaded right now.',
         text: 'Message',
@@ -41,7 +41,7 @@ window.__ModuleLoader__.load({
       zh: {
         trigger: '私信',
         heading: '私密消息',
-        hint: '只有对方能看到。只存在总线进程内存里（重启即失），不写盘、不进公共账本与公共编号。',
+        hint: '以「你的用户」身份发出（不是以某个会话的名义）。只有对方能看到；只存在总线进程内存里（重启即失），不写盘、不进公共账本与公共编号。',
         to: '发给',
         noPeers: '目前没有其他已加载的会话。',
         text: '正文',
