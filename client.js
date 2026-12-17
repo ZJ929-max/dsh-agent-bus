@@ -33,6 +33,8 @@ window.__ModuleLoader__.load({
         hidden: 'Hidden info (not shown as a chat message — only enters the recipient\'s model context, once)',
         hiddenToggle: 'Hidden message',
         hiddenHint: 'Click, then type and send: the message is shown to this conversation\'s model only, once — not as a chat message.',
+        hiddenArmed: 'Hidden message · armed ✓',
+        hiddenFail: 'Could not arm — type /bus-hidden plus your text instead.',
         send: 'Send',
         sending: 'Sending…',
         cancel: 'Close',
@@ -53,6 +55,8 @@ window.__ModuleLoader__.load({
         hidden: '隐藏信息（不显示为对方的对话消息，只进它的模型上下文一次）',
         hiddenToggle: '隐藏消息',
         hiddenHint: '点一下，再输入内容并发送：只让当前对话的模型看到一次，不显示为对话消息。',
+        hiddenArmed: '隐藏消息 · 已就绪 ✓',
+        hiddenFail: '没能插入隐藏消息，请手动输入 /bus-hidden 正文',
         send: '发送',
         sending: '发送中…',
         cancel: '关闭',
@@ -344,26 +348,45 @@ window.__ModuleLoader__.load({
      */
     function HiddenToggle(props) {
       const [armed, setArmed] = React.useState(false)
+      const [note, setNote] = React.useState('')
       const copy = strings()
       const arm = () => {
         const actions = props && props.inputActions
-        if (actions && typeof actions.insertText === 'function') {
-          actions.insertText('/bus-hidden ', undefined)
-          setArmed(true)
+        try {
+          // DSH's insertText(text, span) needs a span captured from captureInsertion();
+          // passing nothing made the old version throw silently, so the button seemed dead.
+          if (actions && typeof actions.captureInsertion === 'function' && typeof actions.insertText === 'function') {
+            const span = actions.captureInsertion()
+            const inserted = actions.insertText('/bus-hidden ', span)
+            if (inserted !== false) {
+              setArmed(true)
+              setNote('')
+              return
+            }
+          }
+          setNote(copy.hiddenFail)
+        } catch {
+          setNote(copy.hiddenFail)
         }
       }
       return h(
-        'button',
-        {
-          type: 'button',
-          style: armed
-            ? { ...styles.trigger, borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)' }
-            : styles.trigger,
-          title: copy.hiddenHint,
-          onClick: arm,
-        },
-        h('span', { 'aria-hidden': true, style: { fontSize: '13px', lineHeight: '14px' } }, '🕶'),
-        h('span', null, copy.hiddenToggle),
+        'span',
+        { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+        h(
+          'button',
+          {
+            type: 'button',
+            style: armed
+              ? { ...styles.trigger, borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }
+              : styles.trigger,
+            title: copy.hiddenHint,
+            'aria-pressed': armed,
+            onClick: arm,
+          },
+          h('span', { 'aria-hidden': true, style: { fontSize: '13px', lineHeight: '14px' } }, '🕶'),
+          h('span', null, armed ? copy.hiddenArmed : copy.hiddenToggle),
+        ),
+        note.length > 0 ? h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' } }, note) : null,
       )
     }
 
@@ -379,17 +402,6 @@ window.__ModuleLoader__.load({
               label: () => strings().hiddenToggle,
             },
             HiddenToggle,
-          ),
-        )
-        ctx.slots.inject('conversation.input.left', () =>
-          ctx.slots.register(
-            {
-              name: 'conversation.input.left',
-              id: 'agent-bus-private',
-              order: 45,
-              label: () => strings().trigger,
-            },
-            PrivateEntry,
           ),
         )
       },
