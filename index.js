@@ -2214,4 +2214,50 @@ export function apply(ctx, config = {}) {
       return { name: next, summary: `你的名字现在是「${next}」（标记 ${refOf(selfId)}）${job}${soft}。` }
     },
   })
+
+  // ── 用户侧入口：/bus-private ──────────────────────────────────────────────
+  // DSH 的用户斜杠命令直接打在会话上、不产生模型消息；这里让人类自己不经
+  // 模型给另一个会话发一条私密消息。recordInput:false 让正文不落进本会话
+  // 的日志；命令结果只说送达状态，不回显正文。
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['commands'], (scoped) => {
+        if (!scoped.commands || typeof scoped.commands.register !== 'function') return
+        scoped.effect(() => scoped.commands.register({
+          definitionId: 'agent-bus/private',
+          name: 'bus-private',
+          recordInput: false,
+          description: '给另一个会话发一条私密消息（不经过模型、正文不入本会话上下文）。用法：/bus-private <收件人> <正文>，或 /bus-private <收件人> | <正文>',
+          input: { hint: '<收件人> <正文>' },
+          handler: async (invocation) => {
+            try {
+              const agent = invocation && invocation.agent
+              if (!agent) return { kind: 'error', text: '没有可用的会话上下文。' }
+              const raw = String(invocation.rawInput ?? '').trim()
+              let to = ''
+              let text = ''
+              const bar = raw.search(/[|｜]/u)
+              if (bar > 0) {
+                to = raw.slice(0, bar).trim()
+                text = raw.slice(bar + 1).trim()
+              } else {
+                const m = /^(\S+)\s+([\s\S]+)$/u.exec(raw)
+                if (m) { to = m[1]; text = m[2].trim() }
+              }
+              if (!to || !text) {
+                return { kind: 'error', text: '用法：/bus-private <收件人> <正文>（名字里有空格用 | 分隔：/bus-private <收件人> | <正文>）' }
+              }
+              const result = await postTool.execute({ to, text, private: true }, { agent })
+              const head = String(result && result.summary ? result.summary : '').split('\n')[0]
+              return { kind: 'success', text: `私密消息已发出：${head}\n（只存在总线进程内存里，重启即失；只有收件方能看到。）` }
+            } catch (err) {
+              return { kind: 'error', text: err instanceof Error ? err.message : String(err) }
+            }
+          },
+        }))
+      })
+    } catch {
+      // commands service 不存在（无 UI 运行）：没有斜杠入口，工具照常。
+    }
+  }
 }

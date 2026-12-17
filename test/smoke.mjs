@@ -55,6 +55,7 @@ function fakeAgent(id, title, status = 'idle') {
 function activate(config) {
   const tools = new Map()
   const handlers = new Map()
+  const commands = new Map()
   const ctx = {
     on: (event, handler) => {
       const list = handlers.get(event) || []
@@ -71,9 +72,18 @@ function activate(config) {
       turnBoundaryOf: () => ({ lastTurn: 0, openTurnStartSeq: null }),
     },
     get: () => undefined,
+    inject: (deps, callback) => {
+      if (Array.isArray(deps) && deps.includes('commands')) {
+        callback({
+          commands: { register: (definition) => { commands.set(definition.name, definition); return () => {} } },
+          effect: (fn) => fn(),
+        })
+      }
+    },
   }
   apply(ctx, config)
   tools.handlers = handlers
+  tools.commands = commands
   return tools
 }
 
@@ -677,6 +687,34 @@ await check('private mail to an offline session waits in memory and is delivered
   registry.push(d)
   tools.handlers.get('agent/created')[0]({ agent: d })
   assert.match(d.calls.inject.at(-1).content[0].text, /secret while away/u)
+})
+
+await check('the human sends a private message directly with /bus-private', async () => {
+  const tools = activate({})
+  const cmd = tools.commands.get('bus-private')
+  assert.ok(cmd, 'the /bus-private command should be registered')
+  assert.equal(cmd.recordInput, false)
+
+  const ok = await cmd.handler({ agent: a, rawInput: ' Receiver 只给你看：口令是 99' })
+  assert.equal(ok.kind, 'success')
+  assert.match(ok.text, /#p1 → Receiver/u)
+  assert.doesNotMatch(ok.text, /口令是 99/u)
+  assert.equal(b.calls.followup.length, 1)
+  assert.match(b.calls.followup[0].content[0].text, /口令是 99/u)
+  // Nothing on disk.
+  for (const f of fs.existsSync(busDir) ? fs.readdirSync(busDir) : []) {
+    assert.ok(!fs.readFileSync(path.join(busDir, f), 'utf8').includes('口令是 99'))
+  }
+
+  // Names with spaces use the | separator.
+  const bar = await cmd.handler({ agent: a, rawInput: ' Receiver | 有空格 也行' })
+  assert.equal(bar.kind, 'success')
+  assert.match(b.calls.followup[1].content[0].text, /有空格 也行/u)
+
+  const bad = await cmd.handler({ agent: a, rawInput: ' Nobody 你好' })
+  assert.equal(bad.kind, 'error')
+  const usage = await cmd.handler({ agent: a, rawInput: '' })
+  assert.equal(usage.kind, 'error')
 })
 
 console.log(`smoke: ${passed} checks passed`)
