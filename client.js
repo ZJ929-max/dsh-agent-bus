@@ -503,9 +503,10 @@ window.__ModuleLoader__.load({
         onClick,
       }, h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.15, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
         h('path', { d: 'M2.9 3.1h4.3l5.9 5.9-4.3 4.3-5.9-5.9z' }),
-        h('circle', { cx: 5.3, cy: 5.5, r: 0.85 }),
-        // 开启态：右上角一颗很小的品牌色圆点（蓝色小点，不加深图标线条）
-        on && h('circle', { cx: 12.9, cy: 3.1, r: 2, fill: 'var(--dsw-alias-brand-primary, #4d6bfe)', stroke: 'none' })))
+        // 图标自带的小圆孔：关闭时是空心圆环，开启时直接点亮成 DSH 主题蓝（不加深线条）
+        on
+          ? h('circle', { cx: 5.3, cy: 5.5, r: 1.35, fill: 'var(--dsw-alias-brand-primary, #4d6bfe)', stroke: 'none' })
+          : h('circle', { cx: 5.3, cy: 5.5, r: 0.85 })))
     }
 
     /**
@@ -522,7 +523,7 @@ window.__ModuleLoader__.load({
         style.id = 'agent-bus-title-toggle-style'
         document.head.appendChild(style)
       }
-      style.textContent = '.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-secondary)!important;opacity:1!important}.ab-title-toggle:focus-visible{outline:none;color:var(--dsw-alias-label-secondary)!important;opacity:1!important}.ab-title-toggle[aria-pressed="true"]{opacity:1!important;background:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-interactive-bg-hover))!important}'
+      style.textContent = '.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-secondary)!important;opacity:1!important}.ab-title-toggle:focus-visible{outline:none;color:var(--dsw-alias-label-secondary)!important;opacity:1!important}.ab-title-toggle[aria-pressed="true"]{opacity:1!important}'
     }
 
     function installNameTitleDecorations() {
