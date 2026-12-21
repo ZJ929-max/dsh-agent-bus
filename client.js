@@ -454,7 +454,7 @@ window.__ModuleLoader__.load({
       let loading = false
       const schedule = (delay = 220) => {
         if (timer) clearTimeout(timer)
-        timer = setTimeout(render, delay)
+        timer = setTimeout(rebuild, delay)
       }
 
       const refreshNames = async () => {
@@ -476,10 +476,37 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const render = () => {
+      let entries = []
+      let rafId = 0
+
+      const place = () => {
+        rafId = 0
+        for (const entry of entries) {
+          try {
+            const rects = entry.range.getClientRects()
+            const rect = rects && rects.length ? rects[0] : null
+            if (rect && rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
+              entry.chip.style.display = ''
+              entry.chip.style.left = `${Math.round(rect.right + 3)}px`
+              entry.chip.style.top = `${Math.round(rect.top - 9)}px`
+            } else {
+              entry.chip.style.display = 'none'
+            }
+          } catch {
+            entry.chip.style.display = 'none'
+          }
+        }
+      }
+      const schedulePlace = () => {
+        if (rafId) return
+        rafId = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(place) : setTimeout(place, 16)
+      }
+
+      const rebuild = () => {
         timer = 0
         try {
-          while (layer.firstChild) layer.removeChild(layer.firstChild)
+          for (const entry of entries) entry.chip.remove()
+          entries = []
           if (names.length === 0) return
           const sorted = [...names].filter(item => item && item.name && item.name.length >= 2)
             .sort((a, b) => b.name.length - a.name.length)
@@ -513,19 +540,14 @@ window.__ModuleLoader__.load({
                       const range = document.createRange()
                       range.setStart(textNode, idx)
                       range.setEnd(textNode, end)
-                      const rects = range.getClientRects()
-                      const rect = rects && rects.length ? rects[0] : null
-                      if (rect && rect.width > 0) {
-                        const shortTitle = item.title.length > 26 ? `${item.title.slice(0, 25)}…` : item.title
-                        const chip = document.createElement('span')
-                        chip.textContent = `〔${shortTitle}〕`
-                        chip.title = item.title
-                        chip.dataset.agentBusTitle = item.name
-                        chip.style.cssText = 'position:fixed;font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-weight:400;white-space:nowrap;letter-spacing:0;'
-                        chip.style.left = `${Math.round(rect.right + 2)}px`
-                        chip.style.top = `${Math.round(rect.top - 10)}px`
-                        layer.appendChild(chip)
-                      }
+                      const shortTitle = item.title.length > 20 ? `${item.title.slice(0, 19)}…` : item.title
+                      const chip = document.createElement('span')
+                      chip.textContent = shortTitle
+                      chip.title = `当前标题：${item.title}`
+                      chip.dataset.agentBusTitle = item.name
+                      chip.style.cssText = 'position:fixed;display:none;font-family:inherit;font-size:10px;line-height:13px;padding:0 4px;border-radius:999px;background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,0.14));color:var(--dsw-alias-label-secondary,#8a8f98);font-weight:400;white-space:nowrap;letter-spacing:0;pointer-events:none;'
+                      layer.appendChild(chip)
+                      entries.push({ range, chip })
                     }
                   } catch {
                     // 布局未就绪时跳过这一处
@@ -535,6 +557,7 @@ window.__ModuleLoader__.load({
               }
             }
           }
+          place()
         } catch {
           // 装饰失败只影响显示，不影响对话
         }
@@ -552,7 +575,8 @@ window.__ModuleLoader__.load({
         if (relevant) schedule(240)
       })
       observer.observe(document.body, { childList: true, subtree: true, characterData: true })
-      const onScroll = () => schedule(60)
+      // 滚动/缩放只重算坐标（同一帧 rAF），不重建标签 → 不再闪
+      const onScroll = () => schedulePlace()
       window.addEventListener('scroll', onScroll, true)
       window.addEventListener('resize', onScroll, true)
       const timerRefresh = setInterval(() => { refreshNames() }, 15000)
