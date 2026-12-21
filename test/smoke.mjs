@@ -31,7 +31,7 @@ const check = async (name, fn) => {
 }
 
 /** One fake live agent with the small surface the plugin touches. */
-function fakeAgent(id, title, status = 'idle') {
+function fakeAgent(id, title, status = 'idle', cwd = '') {
   const agent = {
     id,
     status,
@@ -45,6 +45,7 @@ function fakeAgent(id, title, status = 'idle') {
         agent.calls.logReads += 1
         return title ? [{ type: 'session/title', data: { title } }] : []
       },
+      header: cwd ? { cwd } : {},
       seq: 0,
       eventAt: () => undefined,
     },
@@ -845,6 +846,43 @@ await check('routine bus output does not hand out markers', async () => {
   assert.doesNotMatch(reread.summary, /标记|1111/u)
   const named = await tools.get('agent_bus_name').execute({ name: '新名字' }, { agent: b })
   assert.doesNotMatch(named.summary, /标记|2222/u)
+})
+
+await check('a marker prefix is stripped from a chosen name', async () => {
+  const tools = activate({})
+  const set = await tools.get('agent_bus_name').execute({ name: '2222·普通民众' }, { agent: b })
+  assert.equal(set.name, '普通民众')
+  assert.doesNotMatch(set.summary, /2222/u)
+})
+
+await check('stored names lose their marker prefix on load', async () => {
+  fs.mkdirSync(busDir, { recursive: true })
+  fs.writeFileSync(path.join(busDir, 'names.json'), JSON.stringify({ [b.id]: { name: '2222·旧居民', at: Date.now() } }))
+  const tools = activate({})
+  const status = await tools.get('agent_bus_status').execute({}, { agent: a })
+  assert.match(status.summary, /- 旧居民 · /u)
+  assert.doesNotMatch(status.summary, /2222·/u)
+  const saved = JSON.parse(fs.readFileSync(path.join(busDir, 'names.json'), 'utf8'))
+  assert.equal(saved[b.id].name, '旧居民')
+})
+
+await check('cross-workspace messages are labelled on both ends', async () => {
+  const tools = activate({})
+  const local = fakeAgent('session-1111aaaa', '本地会话', 'idle', 'C:/ws/default-workspace')
+  const remote = fakeAgent('session-2222bbbb', '远方会话', 'idle', 'D:/阿斯达克苏维埃合众国')
+  registry.push(local, remote)
+  const sent = await tools.get('agent_bus_post').execute({ to: '远方会话', text: '跨区喊话' }, { agent: local })
+  assert.equal(sent.ok, true)
+  const delivered = remote.calls.followup[0].content[0].text
+  assert.match(delivered, /跨工作区消息/u)
+  assert.match(delivered, /default-workspace/u)
+  assert.match(delivered, /阿斯达克苏维埃合众国/u)
+  const status = await tools.get('agent_bus_status').execute({}, { agent: local })
+  assert.match(status.summary, /跨区（阿斯达克苏维埃合众国）/u)
+  const detail = await tools.get('agent_bus_status').execute({ peer: '远方会话' }, { agent: local })
+  assert.match(detail.summary, /跨工作区：它在「阿斯达克苏维埃合众国」工作区/u)
+  const inbox = await tools.get('agent_bus_inbox').execute({}, { agent: remote })
+  assert.match(inbox.summary, /跨区来自「default-workspace」/u)
 })
 
 console.log(`smoke: ${passed} checks passed`)
