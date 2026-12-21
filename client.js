@@ -500,9 +500,9 @@ window.__ModuleLoader__.load({
         'aria-pressed': on,
         title: label,
         onClick,
-      }, h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-        h('path', { d: 'M2.5 2.5h4.9l6.1 6.1-4.9 4.9-6.1-6.1z' }),
-        h('circle', { cx: 5.1, cy: 5.1, r: 1 })))
+      }, h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.15, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('path', { d: 'M2.9 3.1h4.3l5.9 5.9-4.3 4.3-5.9-5.9z' }),
+        h('circle', { cx: 5.3, cy: 5.5, r: 0.85 })))
     }
 
     /**
