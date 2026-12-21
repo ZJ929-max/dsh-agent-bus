@@ -341,69 +341,124 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 隐藏消息开关：在消息栏点一下，就往当前草稿最前面插入命令 `/bus-hidden `。
+     * 隐藏消息：入口在输入框的原生「+」命令菜单里（commandUi 客户端动作），
+     * 不再常驻工具栏。点击后往当前草稿最前面插入命令 `/bus-hidden `。
      * 用户照常输入正文、按发送，这条内容就作为隐藏消息只进入【当前对话】的模型
      * 上下文一次（不显示为对话消息、不入信箱）。不用选收件人 —— 想发给谁，
      * 直接在左侧切到那个对话即可。
+     *
+     * 动作由 commandUi 触发，拿不到 slot 的 inputActions；所以由一个挂在
+     * composer overlay 里的无形组件按会话登记 inputActions，并显示插入失败提示。
      */
-    function HiddenToggle(props) {
-      const [armed, setArmed] = React.useState(false)
-      const [note, setNote] = React.useState('')
-      const copy = strings()
-      const arm = () => {
-        const actions = props && props.inputActions
-        try {
-          // DSH's insertText(text, span) needs a span captured from captureInsertion();
-          // passing nothing made the old version throw silently, so the button seemed dead.
-          if (actions && typeof actions.captureInsertion === 'function' && typeof actions.insertText === 'function') {
-            const span = actions.captureInsertion()
-            const inserted = actions.insertText('/bus-hidden ', span)
-            if (inserted !== false) {
-              setArmed(true)
-              setNote('')
-              return
-            }
-          }
-          setNote(copy.hiddenFail)
-        } catch {
-          setNote(copy.hiddenFail)
+    const armBindings = new Map()
+    let armFailure = { sessionId: '', seq: 0 }
+    const armFailureListeners = new Set()
+
+    function armHidden(session) {
+      const sessionId = session && typeof session.sessionId === 'string' ? session.sessionId : ''
+      const actions = armBindings.get(sessionId)
+      try {
+        // DSH's insertText(text, span) needs a span captured from captureInsertion();
+        // passing nothing made the old version throw silently, so the button seemed dead.
+        if (actions && typeof actions.captureInsertion === 'function' && typeof actions.insertText === 'function') {
+          const span = actions.captureInsertion()
+          const inserted = actions.insertText('/bus-hidden ', span)
+          if (inserted !== false) return
         }
+      } catch {
+        // fall through to the visible hint below
       }
+      armFailure = { sessionId, seq: armFailure.seq + 1 }
+      for (const listener of Array.from(armFailureListeners)) listener()
+    }
+
+    /** 无形桥：登记当前会话的 inputActions，并在插入失败时就地提示。 */
+    function HiddenBridge(props) {
+      const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : ''
+      const actions = props?.inputActions
+      const [failureSeq, setFailureSeq] = React.useState(0)
+      const copy = strings()
+
+      React.useEffect(() => {
+        if (sessionId === '' || actions === undefined || actions === null) return undefined
+        armBindings.set(sessionId, actions)
+        return () => {
+          if (armBindings.get(sessionId) === actions) armBindings.delete(sessionId)
+        }
+      }, [sessionId, actions])
+
+      React.useEffect(() => {
+        const sync = () => {
+          if (armFailure.sessionId === sessionId) setFailureSeq(armFailure.seq)
+        }
+        armFailureListeners.add(sync)
+        return () => { armFailureListeners.delete(sync) }
+      }, [sessionId])
+
+      React.useEffect(() => {
+        if (failureSeq === 0) return undefined
+        const timer = setTimeout(() => setFailureSeq(0), 4000)
+        return () => clearTimeout(timer)
+      }, [failureSeq])
+
+      if (sessionId === '' || failureSeq === 0 || armFailure.sessionId !== sessionId || armFailure.seq !== failureSeq) return null
       return h(
-        'span',
-        { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-        h(
-          'button',
-          {
-            type: 'button',
-            style: armed
-              ? { ...styles.trigger, borderColor: 'var(--dsw-alias-brand-primary)', color: 'var(--dsw-alias-brand-primary)', fontWeight: 600 }
-              : styles.trigger,
-            title: copy.hiddenHint,
-            'aria-pressed': armed,
-            onClick: arm,
+        'div',
+        {
+          role: 'status',
+          style: {
+            position: 'absolute',
+            left: 0,
+            bottom: 'calc(100% + 8px)',
+            zIndex: 30,
+            padding: '4px 10px',
+            border: '1px solid var(--dsw-alias-border-l1)',
+            borderRadius: '999px',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            color: 'var(--dsw-alias-state-error-primary)',
+            fontSize: '11px',
+            lineHeight: '18px',
+            pointerEvents: 'none',
           },
-          h('span', { 'aria-hidden': true, style: { fontSize: '13px', lineHeight: '14px' } }, '🕶'),
-          h('span', null, armed ? copy.hiddenArmed : copy.hiddenToggle),
-        ),
-        note.length > 0 ? h('span', { style: { fontSize: '11px', color: 'var(--dsw-alias-state-error-primary)' } }, note) : null,
+        },
+        copy.hiddenFail,
+      )
+    }
+
+    /** Glyph for the "+" menu row. */
+    function HiddenIcon() {
+      return h(
+        'svg',
+        { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('path', { d: 'M1.8 8s2.3-4.2 6.2-4.2S14.2 8 14.2 8s-2.3 4.2-6.2 4.2S1.8 8 1.8 8z' }),
+        h('circle', { cx: 8, cy: 8, r: 1.9 }),
       )
     }
 
     return {
       inject: ['slots'],
       apply(ctx) {
-        ctx.slots.inject('conversation.input.left', () =>
+        ctx.slots.inject('conversation.input.overlay', () =>
           ctx.slots.register(
             {
-              name: 'conversation.input.left',
-              id: 'agent-bus-hidden',
-              order: 44,
+              name: 'conversation.input.overlay',
+              id: 'agent-bus-hidden-bridge',
+              order: 45,
               label: () => strings().hiddenToggle,
             },
-            HiddenToggle,
+            HiddenBridge,
           ),
         )
+        ctx.inject(['commandUi'], (scope) => {
+          scope.effect(() => scope.get('commandUi').register({
+            name: 'hidden-message',
+            label: () => strings().hiddenToggle,
+            description: () => strings().hiddenHint,
+            icon: HiddenIcon,
+            available: () => true,
+            ui: { kind: 'action', run: (session) => { armHidden(session) } },
+          }), 'agent-bus: hidden-message command action')
+        })
       },
     }
   },
