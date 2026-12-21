@@ -35,6 +35,8 @@ window.__ModuleLoader__.load({
         hiddenHint: 'Click, then type and send: the message is shown to this conversation\'s model only, once — not as a chat message.',
         hiddenArmed: 'Hidden message · armed ✓',
         hiddenFail: 'Could not arm — type /bus-hidden plus your text instead.',
+        titleShow: 'Show title tags for this reply',
+        titleHide: 'Hide title tags for this reply',
         send: 'Send',
         sending: 'Sending…',
         cancel: 'Close',
@@ -57,6 +59,8 @@ window.__ModuleLoader__.load({
         hiddenHint: '点一下，再输入内容并发送：只让当前对话的模型看到一次，不显示为对话消息。',
         hiddenArmed: '隐藏消息 · 已就绪 ✓',
         hiddenFail: '没能插入隐藏消息，请手动输入 /bus-hidden 正文',
+        titleShow: '显示本轮的会话标题标签',
+        titleHide: '隐藏本轮的会话标题标签',
         send: '发送',
         sending: '发送中…',
         cancel: '关闭',
@@ -435,6 +439,64 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** 本轮（同一个 turn）里所有助手正文容器：按钮 → 回合尾节点 → 同回合的 assistant 节点。 */
+    function titleTurnBodies(button) {
+      const seat = button.closest('[data-turn-tail], [data-chat-turn]')
+      if (!seat) return []
+      const turn = seat.getAttribute('data-turn-tail') || seat.getAttribute('data-chat-turn')
+      if (!turn) return []
+      const scope = button.closest('[data-chat-flow]') || document
+      const bodies = []
+      let nodes
+      try {
+        nodes = scope.querySelectorAll(`[data-chat-turn="${turn}"]`)
+      } catch {
+        return []
+      }
+      for (const node of nodes) {
+        for (const body of node.querySelectorAll('.xMeOpW_body')) bodies.push(body)
+      }
+      return bodies
+    }
+
+    let titleRebuild = () => {}
+
+    /** 助手回复操作行里的「本轮标题标签」开关：默认关，只对这一轮显隐；图标样式与同行其它操作一致。 */
+    function TitleToggleAction() {
+      const buttonRef = React.useRef(null)
+      const [on, setOn] = React.useState(false)
+      React.useEffect(() => {
+        const button = buttonRef.current
+        if (!button) return
+        setOn(titleTurnBodies(button).some(body => body.getAttribute('data-agent-bus-titles') === 'on'))
+      }, [])
+      const label = on ? strings().titleHide : strings().titleShow
+      const onClick = () => {
+        const button = buttonRef.current
+        if (!button) return
+        const bodies = titleTurnBodies(button)
+        if (bodies.length === 0) return
+        const next = !bodies.some(body => body.getAttribute('data-agent-bus-titles') === 'on')
+        for (const body of bodies) {
+          if (next) body.setAttribute('data-agent-bus-titles', 'on')
+          else body.removeAttribute('data-agent-bus-titles')
+        }
+        setOn(next)
+        titleRebuild()
+      }
+      return h('button', {
+        ref: buttonRef,
+        type: 'button',
+        className: 'ab-title-toggle',
+        'aria-label': label,
+        'aria-pressed': on,
+        title: label,
+        onClick,
+      }, h('svg', { viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+        h('path', { d: 'M2.5 2.5h4.9l6.1 6.1-4.9 4.9-6.1-6.1z' }),
+        h('circle', { cx: 5.1, cy: 5.1, r: 1 })))
+    }
+
     /**
      * 在助手最终回复里，把已知会话名旁边浮出一个小标签显示它此刻的标题。
      * 纯显示层：不改回复原文、不可选中、不拦截鼠标；标题映射从宿主路由取。
@@ -450,6 +512,11 @@ window.__ModuleLoader__.load({
       layer.id = 'agent-bus-name-titles'
       layer.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:40;overflow:hidden;'
       document.body.appendChild(layer)
+      // 操作行图标的样式：照抄标准操作图标（28px 方块、透明底、tertiary 字色、hover 底色），按下时只变亮一档。
+      const toggleStyle = document.createElement('style')
+      toggleStyle.id = 'agent-bus-title-toggle-style'
+      toggleStyle.textContent = '.ab-title-toggle{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}.ab-title-toggle[aria-pressed="true"]{color:var(--dsw-alias-label-secondary)}'
+      document.head.appendChild(toggleStyle)
       let timer = 0
       let loading = false
       const schedule = (delay = 220) => {
@@ -510,8 +577,8 @@ window.__ModuleLoader__.load({
           if (names.length === 0) return
           const sorted = [...names].filter(item => item && item.name && item.name.length >= 2)
             .sort((a, b) => b.name.length - a.name.length)
-          // AssistantMarkdown 的 .body（CSS module 名随当前构建为 xMeOpW_body）
-          const bodies = document.querySelectorAll('.xMeOpW_body')
+          // 只处理用户点开「标题标签」的那一轮（标记在对应回合的助手正文上）
+          const bodies = document.querySelectorAll('.xMeOpW_body[data-agent-bus-titles="on"]')
           for (const body of bodies) {
             if (body.closest && body.closest('[data-streaming]')) continue
             const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
@@ -563,6 +630,7 @@ window.__ModuleLoader__.load({
         }
       }
 
+      titleRebuild = rebuild
       const observer = new MutationObserver((records) => {
         let relevant = false
         for (const record of records) {
@@ -588,6 +656,8 @@ window.__ModuleLoader__.load({
         window.removeEventListener('resize', onScroll, true)
         clearInterval(timerRefresh)
         layer.remove()
+        toggleStyle.remove()
+        titleRebuild = () => {}
         window.__agentBusNameTitlesInstalled = false
       }
     }
@@ -605,6 +675,17 @@ window.__ModuleLoader__.load({
               label: () => strings().hiddenToggle,
             },
             HiddenBridge,
+          ),
+        )
+        ctx.slots.inject('conversation.chat.assistant-actions', () =>
+          ctx.slots.register(
+            {
+              name: 'conversation.chat.assistant-actions',
+              id: 'agent-bus-title-toggle',
+              order: 30,
+              label: () => strings().titleShow,
+            },
+            TitleToggleAction,
           ),
         )
         ctx.inject(['commandUi'], (scope) => {
