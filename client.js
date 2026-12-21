@@ -494,7 +494,8 @@ window.__ModuleLoader__.load({
           width: 'calc(28px + var(--dsh-content-font-delta, 0px))',
           height: 'calc(28px + var(--dsh-content-font-delta, 0px))',
           padding: '6px', border: 'none', borderRadius: 'var(--dsw-radius-sm)',
-          background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer',
+          background: 'transparent', color: 'var(--dsw-alias-label-tertiary, #9aa0a6)', cursor: 'pointer',
+          opacity: 0.78,
         },
         'aria-label': label,
         'aria-pressed': on,
@@ -519,7 +520,7 @@ window.__ModuleLoader__.load({
         style.id = 'agent-bus-title-toggle-style'
         document.head.appendChild(style)
       }
-      style.textContent = '.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-secondary)!important}.ab-title-toggle[aria-pressed="true"]{color:var(--dsw-alias-label-secondary)!important}'
+      style.textContent = '.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-secondary)!important;opacity:1!important}.ab-title-toggle:focus-visible{outline:none;color:var(--dsw-alias-label-secondary)!important;opacity:1!important}'
     }
 
     function installNameTitleDecorations() {
