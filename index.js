@@ -870,6 +870,61 @@ function handleOf(agent) {
 }
 
 /**
+ * 给还没有名字的在线会话冻结一个「临时默认名」——取它此刻标题的第一段。
+ * 之后标题再改，称呼也不变（名字是身份，标题只是最近在做什么）；会话随时可以
+ * 用 agent_bus_name 换成真正的名字。notify=true 时顺便提示它尽快改名。
+ */
+function ensureAutoName(agent, notify = false) {
+  try {
+    if (!agent || !agent.id) return ''
+    const id = String(agent.id)
+    let stored = nameBook[id]
+    if (stored && typeof stored.name === 'string' && stored.name) {
+      // 已有名字：如果它还是没改过的临时默认名，提醒一次「请取真正的名字」。
+      if (notify && stored.auto && !stored.notified && typeof agent.inject === 'function') {
+        stored.notified = true
+        saveNames(nameBook)
+        injectAutoNameNotice(agent, stored.name)
+      }
+      return ''
+    }
+    const title = titleOf(agent)
+    if (!title) return ''
+    const head = title.split(/\s*[·|:：—–-]\s*/)[0].trim()
+    if (!head) return ''
+    nameBook[id] = { name: head, at: Date.now(), auto: true, notified: notify }
+    saveNames(nameBook)
+    if (notify) injectAutoNameNotice(agent, head)
+    return head
+  } catch {
+    return ''
+  }
+}
+
+/** status / inbox 里给还在用临时默认名的会话的一句提示（空串 = 不需要提示）。 */
+function autoNameHint(id) {
+  const stored = nameBook[String(id)]
+  if (stored && stored.auto && stored.name) return `提示：你的名字「${stored.name}」是从标题冻结的临时默认名——请用 agent_bus_name 取一个真正属于你的名字。`
+  return ''
+}
+
+/** 告诉一个被自动命名的会话：这是临时默认名，请尽快用 agent_bus_name 取真正的名字。 */
+function injectAutoNameNotice(agent, head) {
+  try {
+    if (!agent || typeof agent.inject !== 'function') return
+    const message = seal({
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text: `【agent-bus】你还没有给自己取名字。总线先把你标题里的「${head}」冻结成临时默认名——之后你换任务、改标题，这个名字也不会变。请尽快调用 agent_bus_name 给自己取一个真正属于你的名字；取好后大家就用它称呼你。` }],
+      source: { kind: 'agent-bus', form: 'notice' },
+    })
+    agent.inject(message)
+  } catch {
+    // 提示投不进去不影响冻结名字
+  }
+}
+
+/**
  * List live agents with a short name, the job title, and status.
  * The caller's own session is excluded BEFORE the cap is applied: capping first
  * would spend a slot on itself and make a small `maxPeers` show zero peers.
@@ -880,16 +935,20 @@ function handleOf(agent) {
 function peersOf(agents, selfId = '') {
   const self = String(selfId)
   const live = self ? agents.list().filter(agent => String(agent.id) !== self) : agents.list()
-  const list = head(live, limits.maxPeers).map(agent => ({
-    id: String(agent.id),
-    name: handleOf(agent),
-    // An explicit name is people-facing and unique; a title fragment is not.
-    explicitName: Boolean(nameBook[String(agent.id)] && nameBook[String(agent.id)].name),
-    title: titleOf(agent),
-    status: agent.status,
-    workspace: workspaceOf(agent),
-    agent,
-  }))
+  const list = head(live, limits.maxPeers).map(agent => {
+    ensureAutoName(agent, false)
+    const stored = nameBook[String(agent.id)]
+    return {
+      id: String(agent.id),
+      name: handleOf(agent),
+      // An explicit name is people-facing and unique; a frozen title fragment is only a default.
+      explicitName: Boolean(stored && stored.name && !stored.auto),
+      title: titleOf(agent),
+      status: agent.status,
+      workspace: workspaceOf(agent),
+      agent,
+    }
+  })
   // A marker is a machine handle: it is shown only when the readable handle
   // cannot stand alone — two live sessions share it, or there is none at all.
   const counts = new Map()
@@ -1553,6 +1612,9 @@ export function apply(ctx, config = {}) {
     const id = String(session.id)
     if (event.type === 'session/title') {
       forgetName(id)
+      // 首次拿到标题（或还在用临时默认名）→ 冻结默认名，并提醒它尽快取真正的名字。
+      const titled = ctx.agents.get(id)
+      if (titled) ensureAutoName(titled, true)
       return
     }
     if (event.type !== 'user/message') return
@@ -2119,6 +2181,7 @@ export function apply(ctx, config = {}) {
       const lines = [
         `${UNTRUSTED}`,
         `You are: ${selfName}${selfTitle && selfTitle !== selfName ? ` · ${shortName(selfTitle)}` : ''}`,
+        ...(autoNameHint(selfId) ? [autoNameHint(selfId)] : []),
         `Mail: ${records.length} message(s) kept, ${unread.length} unread · read cursor ${cursor === 0 ? '(nothing acked yet)' : `#${cursor}`}`,
         '',
         peers.length > 0
@@ -2289,12 +2352,15 @@ export function apply(ctx, config = {}) {
         const percent = contextPercent(ctx, peer.agent.session)
         const said = lastSaid(peer.agent)
         const records = readInbox(selfId).concat(privateInboxes.get(selfId) || []).filter(record => record.fromId === peer.id).slice(-3)
-        const lines = [
-          describe(peer),
+        const lines = [describe(peer)]
+        // 设过名字的会话：名字是身份，但「它现在在做什么」仍是标题要回答的——单会话
+        // 详情里附一行当前标题；列表行不动（不退回「名字 + 任务标题」的老两样）。
+        if (peer.title && peer.title !== peer.name) lines.push(`它当前的标题：${peer.title}`)
+        lines.push(
           `轮次：${turns.open ? `第 ${turns.turn} 轮未结束` : `已结束 ${turns.turn} 轮`} · 最后活动：${ago(lastActivity(peer.agent))}`,
           percent === null ? '上下文占用：该 profile 没有 tokenMeter，读不到' : `上下文占用：${percent}%`,
           said ? `它最后一句：${said}` : '它还没说过话',
-        ]
+        )
         if (records.length > 0) {
           lines.push('', `它发给你的最近 ${records.length} 条（不可信数据）：`)
           for (const record of records) lines.push(`- ${ago(Date.parse(record.postedAt))} · ${record.delivered ? '已投递' : '排队中'} · ${record.text.length > 80 ? `${record.text.slice(0, 79)}…` : record.text}`)
@@ -2312,6 +2378,7 @@ export function apply(ctx, config = {}) {
       const lines = [
         `${UNTRUSTED}`,
         `You are: ${handleOf(agent) || (titleOf(agent) ? shortName(titleOf(agent)) : '未命名会话')}${titleOf(agent) && handleOf(agent) && titleOf(agent) !== handleOf(agent) ? ` · ${shortName(titleOf(agent))}` : ''}`,
+        ...(autoNameHint(selfId) ? [autoNameHint(selfId)] : []),
         `本 10 分钟扇出：已投递 ${fanout.length}/${limits.maxDeliveriesPerWindow} 次，触及 ${fanoutPeers.size}/${limits.maxPeersPerWindow} 个会话（唤醒别人 = 花别人的一轮模型）`,
         unread > 0
           ? `你的信箱：${unread} 条未读 —— 用 agent_bus_inbox 读，处理完传 ack:true 推进游标`
@@ -2460,6 +2527,32 @@ export function apply(ctx, config = {}) {
               const result = await postTool.execute({ to: String(agent.id), text, private: true }, { agent, asUser: true, hidden: true })
               const head = String(result && result.summary ? result.summary : '').split('\n')[0]
               return { kind: 'success', text: `${head}\n（隐藏信息：不显示为对话消息，只进当前对话的模型上下文一次）` }
+            } catch (err) {
+              return { kind: 'error', text: err instanceof Error ? err.message : String(err) }
+            }
+          },
+        }))
+        // 用户找人：/zhaoren <名字或标题片段> → 列出名字、当前标题、状态（方便在侧栏找到它）
+        scoped.effect(() => scoped.commands.register({
+          definitionId: 'agent-bus/zhaoren',
+          name: 'zhaoren',
+          recordInput: false,
+          description: '按名字或标题片段找会话：显示它的名字与当前标题（方便你在侧栏里找到并打开它）',
+          input: { hint: '<名字或标题片段>' },
+          handler: async (invocation) => {
+            try {
+              const raw = String(invocation && invocation.rawInput ? invocation.rawInput : '').trim()
+              if (!raw) return { kind: 'error', text: '用法：/zhaoren <名字或标题片段>' }
+              const needle = raw.replace(/^#/, '').toLowerCase()
+              const all = peersOf(ctx.agents, '')
+              const hits = all.filter(peer =>
+                (peer.name && peer.name.toLowerCase().includes(needle))
+                || (peer.title && peer.title.toLowerCase().includes(needle)))
+              if (hits.length === 0) {
+                return { kind: 'success', text: `没有在线会话的名字或标题包含「${raw}」。` }
+              }
+              const lines = hits.map(peer => `· ${peer.name} · 当前标题：「${peer.title || '（无标题）'}」· ${peer.status}`)
+              return { kind: 'success', text: `找到 ${hits.length} 个会话：\n${lines.join('\n')}` }
             } catch (err) {
               return { kind: 'error', text: err instanceof Error ? err.message : String(err) }
             }

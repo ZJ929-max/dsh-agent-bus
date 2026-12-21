@@ -637,9 +637,12 @@ await check('a private message reaches only its recipient and leaves nothing on 
   assert.match(delivered, /私密消息/u)
   assert.match(delivered, /agent_bus_inbox\(\{message:"p1"\}\)/u)
 
-  // Nothing was written to the shared bus directory.
-  const after = fs.existsSync(busDir) ? fs.readdirSync(busDir).sort().join(',') : ''
-  assert.equal(after, before)
+  // No private body touched the shared bus directory — the only file that may
+  // appear is names.json (frozen default names), which carries no message text.
+  const afterList = fs.existsSync(busDir) ? fs.readdirSync(busDir).sort() : []
+  const beforeList = before ? before.split(',') : []
+  const added = afterList.filter(file => !beforeList.includes(file))
+  assert.ok(added.every(file => file === 'names.json'), `unexpected files: ${added.join(',')}`)
   if (fs.existsSync(busDir)) {
     for (const f of fs.readdirSync(busDir)) {
       assert.ok(!fs.readFileSync(path.join(busDir, f), 'utf8').includes('口令是 42'), `${f} leaked the private body`)
@@ -886,6 +889,44 @@ await check('cross-workspace messages are labelled on both ends', async () => {
   assert.doesNotMatch(detail.summary, /跨工作区：/u)
   const inbox = await tools.get('agent_bus_inbox').execute({}, { agent: remote })
   assert.match(inbox.summary, /来自 本地会话 · 在「default-workspace」工作区/u)
+})
+
+await check('a session without a name gets a frozen default name from its title, and is nudged to pick its own', async () => {
+  const tools = activate({})
+  const d = fakeAgent('session-dddd1234', '旧标题 · 片段')
+  registry.push(d)
+  const status = await tools.get('agent_bus_status').execute({}, { agent: a })
+  assert.match(status.summary, /- 旧标题 · /u)
+  const saved = JSON.parse(fs.readFileSync(path.join(busDir, 'names.json'), 'utf8'))
+  assert.equal(saved[d.id].auto, true)
+
+  // Retitle: the frozen default name stays; the detail shows the current title;
+  // the session is nudged (once) to choose a real name.
+  d.session.ownEvents = () => [{ type: 'session/title', data: { title: '新标题 · 别的活' } }]
+  const [event] = tools.handlers.get('session/event')
+  event({ id: d.id }, { type: 'session/title', data: { title: '新标题 · 别的活' } })
+  assert.ok(d.calls.inject.length > 0, 'the auto-named session should get a notice to pick a real name')
+  const detail = await tools.get('agent_bus_status').execute({ peer: '旧标题' }, { agent: a })
+  assert.match(detail.summary, /- 旧标题 · /u)
+  assert.match(detail.summary, /它当前的标题：新标题 · 别的活/u)
+  const inbox = await tools.get('agent_bus_inbox').execute({}, { agent: d })
+  assert.match(inbox.summary, /临时默认名/u)
+})
+
+await check('/zhaoren finds a session and shows its current title', async () => {
+  const tools = activate({})
+  const cmd = tools.commands.get('zhaoren')
+  assert.ok(cmd, 'the /zhaoren command should be registered')
+  await tools.get('agent_bus_name').execute({ name: '账房先生' }, { agent: b })
+  const res = await cmd.handler({ agent: a, rawInput: '账房' })
+  assert.equal(res.kind, 'success')
+  assert.match(res.text, /账房先生/u)
+  assert.match(res.text, /当前标题：「Receiver」/u)
+  const none = await cmd.handler({ agent: a, rawInput: '不存在的人' })
+  assert.equal(none.kind, 'success')
+  assert.match(none.text, /没有在线会话/u)
+  const bad = await cmd.handler({ agent: a, rawInput: '  ' })
+  assert.equal(bad.kind, 'error')
 })
 
 console.log(`smoke: ${passed} checks passed`)
