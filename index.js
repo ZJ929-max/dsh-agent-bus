@@ -2191,6 +2191,19 @@ export function apply(ctx, config = {}) {
       if (relevant.length > 0) {
         lines.push('', 'Sessions you have exchanged messages with:', ...relevant.map(peerLine))
       }
+      {
+        // 重名提醒：同名时只能靠括号里的标记区分——请其中一个改名。
+        const counts = new Map()
+        for (const peer of peers) counts.set(peer.name, (counts.get(peer.name) || 0) + 1)
+        const dups = [...counts].filter(([name, count]) => name && count > 1).map(([name]) => name)
+        if (dups.length > 0) {
+          lines.push(`提醒：有同名会话——${dups.map(name => `「${name}」×${counts.get(name)}`).join('、')}。同名时只能靠括号里的 4 位标记区分；请用 agent_bus_name 改一个不同的名字。`)
+        }
+        const selfHandle = handleOf(agent)
+        if (selfHandle && peers.some(peer => peer.name === selfHandle)) {
+          lines.push(`提醒：你和另一个在线会话同名「${selfHandle}」——请用 agent_bus_name 改一个不同的名字；在此之前别人只能靠标记区分你们。`)
+        }
+      }
 
       let shown = []
       if (includeMessages) {
@@ -2387,6 +2400,19 @@ export function apply(ctx, config = {}) {
       ]
       if (shown.length === 0) lines.push('- none right now — a session that is not loaded in this process cannot receive a message')
       for (const peer of shown) lines.push(describe(peer))
+      {
+        // 重名提醒：同名时只能靠括号里的标记区分——请其中一个改名。
+        const counts = new Map()
+        for (const peer of others) counts.set(peer.name, (counts.get(peer.name) || 0) + 1)
+        const dups = [...counts].filter(([name, count]) => name && count > 1).map(([name]) => name)
+        if (dups.length > 0) {
+          lines.push(`提醒：有同名会话——${dups.map(name => `「${name}」×${counts.get(name)}`).join('、')}。同名时只能靠括号里的 4 位标记区分；请用 agent_bus_name 改一个不同的名字。`)
+        }
+        const selfHandle = handleOf(agent)
+        if (selfHandle && others.some(peer => peer.name === selfHandle)) {
+          lines.push(`提醒：你和另一个在线会话同名「${selfHandle}」——请用 agent_bus_name 改一个不同的名字；在此之前别人只能靠标记区分你们。`)
+        }
+      }
       if (busDirShared) {
         const hint = [
           `来源 ${busDirSource}`,

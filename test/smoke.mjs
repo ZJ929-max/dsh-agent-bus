@@ -838,12 +838,12 @@ await check('routine bus output does not hand out markers', async () => {
   const tools = activate({})
   await tools.get('agent_bus_name').execute({ name: '小账房' }, { agent: b })
   const inbox = await tools.get('agent_bus_inbox').execute({}, { agent: b })
-  assert.doesNotMatch(inbox.summary, /标记|2222/u)
+  assert.doesNotMatch(inbox.summary, /（标记|2222/u)
   const status = await tools.get('agent_bus_status').execute({}, { agent: a })
   assert.match(status.summary, /- 小账房 · /u)
   assert.doesNotMatch(status.summary, /小账房（/u)
   assert.doesNotMatch(status.summary, /You are: Sender（/u)
-  assert.doesNotMatch(status.summary, /4-character|4 位标记/u)
+  assert.doesNotMatch(status.summary, /4-character/u)
   const postedTo = await tools.get('agent_bus_post').execute({ to: '小账房', text: 'hello' }, { agent: a })
   const reread = await tools.get('agent_bus_inbox').execute({ message: String(postedTo.n) }, { agent: b })
   assert.doesNotMatch(reread.summary, /标记|1111/u)
@@ -927,6 +927,21 @@ await check('/zhaoren finds a session and shows its current title', async () => 
   assert.match(none.text, /没有在线会话/u)
   const bad = await cmd.handler({ agent: a, rawInput: '  ' })
   assert.equal(bad.kind, 'error')
+})
+
+await check('duplicate names are called out with a reminder', async () => {
+  fs.mkdirSync(busDir, { recursive: true })
+  fs.writeFileSync(path.join(busDir, 'names.json'), JSON.stringify({
+    [a.id]: { name: '同名会话', at: Date.now() },
+    [b.id]: { name: '同名会话', at: Date.now() },
+  }))
+  const tools = activate({})
+  const status = await tools.get('agent_bus_status').execute({}, { agent: a })
+  assert.match(status.summary, /提醒：有同名会话/u)
+  assert.match(status.summary, /「同名会话」×/u)
+  assert.match(status.summary, /你和另一个在线会话同名「同名会话」/u)
+  const inbox = await tools.get('agent_bus_inbox').execute({}, { agent: a })
+  assert.match(inbox.summary, /提醒：/u)
 })
 
 console.log(`smoke: ${passed} checks passed`)
