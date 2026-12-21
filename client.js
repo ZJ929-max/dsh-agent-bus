@@ -488,6 +488,14 @@ window.__ModuleLoader__.load({
         ref: buttonRef,
         type: 'button',
         className: 'ab-title-toggle',
+        // 与标准操作图标同一套尺寸/颜色（内联写死，避免全局 button 样式把它盖成黑块）
+        style: {
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: 'calc(28px + var(--dsh-content-font-delta, 0px))',
+          height: 'calc(28px + var(--dsh-content-font-delta, 0px))',
+          padding: '6px', border: 'none', borderRadius: 'var(--dsw-radius-sm)',
+          background: 'transparent', color: 'var(--dsw-alias-label-tertiary)', cursor: 'pointer',
+        },
         'aria-label': label,
         'aria-pressed': on,
         title: label,
@@ -502,21 +510,30 @@ window.__ModuleLoader__.load({
      * 纯显示层：不改回复原文、不可选中、不拦截鼠标；标题映射从宿主路由取。
      * 只处理已落定的回复（data-streaming 的流式消息跳过），DOM 变动时防抖重算。
      */
+    /** 操作行图标样式：照抄标准操作图标（28px 方块、透明底、tertiary 字色），hover 才有底色，按下只提亮一档。 */
+    function ensureTitleToggleStyle() {
+      if (typeof document === 'undefined' || !document.head) return
+      let style = document.getElementById('agent-bus-title-toggle-style')
+      if (!style) {
+        style = document.createElement('style')
+        style.id = 'agent-bus-title-toggle-style'
+        document.head.appendChild(style)
+      }
+      style.textContent = '.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)!important;color:var(--dsw-alias-label-secondary)!important}.ab-title-toggle[aria-pressed="true"]{color:var(--dsw-alias-label-secondary)!important}'
+    }
+
     function installNameTitleDecorations() {
       if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) return () => {}
-      if (window.__agentBusNameTitlesInstalled) return () => {}
-      window.__agentBusNameTitlesInstalled = true
+      // 插件热重载时先收掉上一实例的覆盖层/监听，再装新的（否则旧层会一直留着）。
+      if (typeof window.__agentBusNameTitlesDispose === 'function') {
+        try { window.__agentBusNameTitlesDispose() } catch { /* 旧实例清理失败不挡新实例 */ }
+      }
       const NAMES_ROUTE = '/api/local/dsh-agent-bus/names'
       let names = []
       const layer = document.createElement('div')
       layer.id = 'agent-bus-name-titles'
       layer.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:40;overflow:hidden;'
       document.body.appendChild(layer)
-      // 操作行图标的样式：照抄标准操作图标（28px 方块、透明底、tertiary 字色、hover 底色），按下时只变亮一档。
-      const toggleStyle = document.createElement('style')
-      toggleStyle.id = 'agent-bus-title-toggle-style'
-      toggleStyle.textContent = '.ab-title-toggle{display:inline-flex;align-items:center;justify-content:center;width:calc(28px + var(--dsh-content-font-delta,0px));height:calc(28px + var(--dsh-content-font-delta,0px));padding:6px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}.ab-title-toggle:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}.ab-title-toggle[aria-pressed="true"]{color:var(--dsw-alias-label-secondary)}'
-      document.head.appendChild(toggleStyle)
       let timer = 0
       let loading = false
       const schedule = (delay = 220) => {
@@ -650,21 +667,23 @@ window.__ModuleLoader__.load({
       const timerRefresh = setInterval(() => { refreshNames() }, 15000)
       refreshNames()
       schedule(500)
-      return () => {
+      const dispose = () => {
         observer.disconnect()
         window.removeEventListener('scroll', onScroll, true)
         window.removeEventListener('resize', onScroll, true)
         clearInterval(timerRefresh)
         layer.remove()
-        toggleStyle.remove()
         titleRebuild = () => {}
-        window.__agentBusNameTitlesInstalled = false
+        if (window.__agentBusNameTitlesDispose === dispose) window.__agentBusNameTitlesDispose = null
       }
+      window.__agentBusNameTitlesDispose = dispose
+      return dispose
     }
 
     return {
       inject: ['slots'],
       apply(ctx) {
+        ensureTitleToggleStyle()
         installNameTitleDecorations()
         ctx.slots.inject('conversation.input.overlay', () =>
           ctx.slots.register(
