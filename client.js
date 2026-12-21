@@ -505,7 +505,7 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M2.9 3.1h4.3l5.9 5.9-4.3 4.3-5.9-5.9z' }),
         // 图标自带的小圆孔：关闭时是空心圆环，开启时直接点亮成 DSH 主题蓝（不加深线条）
         on
-          ? h('circle', { cx: 5.3, cy: 5.5, r: 1.35, fill: 'var(--dsw-alias-brand-primary, #4d6bfe)', stroke: 'none' })
+          ? h('circle', { cx: 5.3, cy: 5.5, r: 1.35, fill: 'var(--dsw-alias-link, #4d6bfe)', stroke: 'none' })
           : h('circle', { cx: 5.3, cy: 5.5, r: 0.85 })))
     }
 
