@@ -2658,6 +2658,27 @@ export function apply(ctx, config = {}) {
             }
           },
         }), 'agent-bus: private message route')
+        // 客户端「名字旁边显示当前标题」用：名字 → 当前标题 映射（只含可读名字的在线会话）。
+        scoped.effect(() => connection.fetch.register({
+          path: '/api/local/dsh-agent-bus/names',
+          methods: ['GET', 'HEAD'],
+          fetch: async () => {
+            try {
+              const list = peersOf(ctx.agents, '')
+                .filter(peer => peer.name && peer.name.length >= 2)
+                .map(peer => ({ name: peer.name, title: peer.title || '', marker: refOf(peer.id), duplicated: Boolean(peer.duplicated) }))
+              return new Response(JSON.stringify({ ok: true, names: list }), {
+                status: 200,
+                headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+              })
+            } catch (err) {
+              return new Response(JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) }), {
+                status: 500,
+                headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+              })
+            }
+          },
+        }), 'agent-bus: names route')
       })
     } catch {
       // connection service 不存在（无 Web 宿主）：没有界面入口，工具照常。

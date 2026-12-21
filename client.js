@@ -435,9 +435,143 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /**
+     * 在助手最终回复里，把已知会话名旁边浮出一个小标签显示它此刻的标题。
+     * 纯显示层：不改回复原文、不可选中、不拦截鼠标；标题映射从宿主路由取。
+     * 只处理已落定的回复（data-streaming 的流式消息跳过），DOM 变动时防抖重算。
+     */
+    function installNameTitleDecorations() {
+      if (typeof document === 'undefined' || typeof window === 'undefined' || !document.body) return () => {}
+      if (window.__agentBusNameTitlesInstalled) return () => {}
+      window.__agentBusNameTitlesInstalled = true
+      const NAMES_ROUTE = '/api/local/dsh-agent-bus/names'
+      let names = []
+      const layer = document.createElement('div')
+      layer.id = 'agent-bus-name-titles'
+      layer.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:40;overflow:hidden;'
+      document.body.appendChild(layer)
+      let timer = 0
+      let loading = false
+      const schedule = (delay = 220) => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(render, delay)
+      }
+
+      const refreshNames = async () => {
+        if (loading) return
+        loading = true
+        try {
+          const response = await fetch(NAMES_ROUTE, { credentials: 'include' })
+          if (response.ok) {
+            const body = await response.json().catch(() => null)
+            if (body && body.ok === true && Array.isArray(body.names)) {
+              names = body.names
+              schedule(0)
+            }
+          }
+        } catch {
+          // 取不到名字表时保持现状
+        } finally {
+          loading = false
+        }
+      }
+
+      const render = () => {
+        timer = 0
+        try {
+          while (layer.firstChild) layer.removeChild(layer.firstChild)
+          if (names.length === 0) return
+          const sorted = [...names].filter(item => item && item.name && item.name.length >= 2)
+            .sort((a, b) => b.name.length - a.name.length)
+          // AssistantMarkdown 的 .body（CSS module 名随当前构建为 xMeOpW_body）
+          const bodies = document.querySelectorAll('.xMeOpW_body')
+          for (const body of bodies) {
+            if (body.closest && body.closest('[data-streaming]')) continue
+            const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+              acceptNode(node) {
+                const parent = node.parentElement
+                if (!parent) return NodeFilter.FILTER_REJECT
+                if (parent.closest('pre, code, a, button, textarea, input, [contenteditable="true"], .xMeOpW_reasoning, [data-turn-process-inline], .xMeOpW_stopped')) return NodeFilter.FILTER_REJECT
+                if (!node.nodeValue || node.nodeValue.trim() === '') return NodeFilter.FILTER_REJECT
+                return NodeFilter.FILTER_ACCEPT
+              },
+            })
+            let textNode
+            while ((textNode = walker.nextNode())) {
+              const text = textNode.nodeValue || ''
+              const taken = []
+              for (const item of sorted) {
+                let from = 0
+                for (;;) {
+                  const idx = text.indexOf(item.name, from)
+                  if (idx < 0) break
+                  const end = idx + item.name.length
+                  if (taken.some(([start, stop]) => idx < stop && end > start)) { from = idx + 1; continue }
+                  taken.push([idx, end])
+                  try {
+                    if (item.title) {
+                      const range = document.createRange()
+                      range.setStart(textNode, idx)
+                      range.setEnd(textNode, end)
+                      const rects = range.getClientRects()
+                      const rect = rects && rects.length ? rects[0] : null
+                      if (rect && rect.width > 0) {
+                        const shortTitle = item.title.length > 26 ? `${item.title.slice(0, 25)}…` : item.title
+                        const chip = document.createElement('span')
+                        chip.textContent = `〔${shortTitle}〕`
+                        chip.title = item.title
+                        chip.dataset.agentBusTitle = item.name
+                        chip.style.cssText = 'position:fixed;font-size:10px;line-height:14px;color:var(--dsw-alias-label-tertiary,#8a8f98);font-weight:400;white-space:nowrap;letter-spacing:0;'
+                        chip.style.left = `${Math.round(rect.right + 2)}px`
+                        chip.style.top = `${Math.round(rect.top - 10)}px`
+                        layer.appendChild(chip)
+                      }
+                    }
+                  } catch {
+                    // 布局未就绪时跳过这一处
+                  }
+                  from = end
+                }
+              }
+            }
+          }
+        } catch {
+          // 装饰失败只影响显示，不影响对话
+        }
+      }
+
+      const observer = new MutationObserver((records) => {
+        let relevant = false
+        for (const record of records) {
+          const target = record.target
+          if (layer.contains && layer.contains(target)) continue
+          if (target && target.nodeType === 1 && target.id === 'agent-bus-name-titles') continue
+          relevant = true
+          break
+        }
+        if (relevant) schedule(240)
+      })
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      const onScroll = () => schedule(60)
+      window.addEventListener('scroll', onScroll, true)
+      window.addEventListener('resize', onScroll, true)
+      const timerRefresh = setInterval(() => { refreshNames() }, 15000)
+      refreshNames()
+      schedule(500)
+      return () => {
+        observer.disconnect()
+        window.removeEventListener('scroll', onScroll, true)
+        window.removeEventListener('resize', onScroll, true)
+        clearInterval(timerRefresh)
+        layer.remove()
+        window.__agentBusNameTitlesInstalled = false
+      }
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
+        installNameTitleDecorations()
         ctx.slots.inject('conversation.input.overlay', () =>
           ctx.slots.register(
             {

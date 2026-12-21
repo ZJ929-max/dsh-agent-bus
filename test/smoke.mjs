@@ -944,5 +944,16 @@ await check('duplicate names are called out with a reminder', async () => {
   assert.match(inbox.summary, /提醒：/u)
 })
 
+await check('the names route maps a handle to its current title for inline decoration', async () => {
+  const tools = activate({})
+  const route = tools.routes.get('/api/local/dsh-agent-bus/names')
+  assert.ok(route, 'the names route should be registered')
+  await tools.get('agent_bus_name').execute({ name: '账房先生' }, { agent: b })
+  const res = await route.fetch(new Request('http://local/api/local/dsh-agent-bus/names'))
+  const body = await res.json()
+  assert.equal(body.ok, true)
+  assert.ok(body.names.some(item => item.name === '账房先生' && item.title === 'Receiver'))
+})
+
 console.log(`smoke: ${passed} checks passed`)
 fs.rmSync(tmp, { recursive: true, force: true })
