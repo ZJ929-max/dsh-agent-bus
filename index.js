@@ -1,6 +1,5 @@
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+/* SPDX-License-Identifier: LicenseRef-MITNC-1.0
+ * Licensed under the MIT + NO CLAUDE License (MITNC-1.0). See LICENSE. */
 
 /**
  * Agent bus — cross-session messaging inside one DSH profile.

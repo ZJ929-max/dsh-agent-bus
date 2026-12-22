@@ -58,7 +58,7 @@
 
 1. **工具表就是成本**：两个包合并不会让工具变少，只会让每个会话的固定前缀变大；工具一变，所有会话的提示词前缀缓存全废。一个「省 token」的插件为了看起来完整去扩前缀，是最讽刺的自我否定（TokenEconomizer 0.2.0 正在往单工具 6 action 收敛）。
 2. **信任级别不同**：TokenEconomizer 是只读观察 + 建议；本插件能往别的会话的上下文里注入 `user` 消息，是高权限。合进一个包会给所有装 TE 的人附赠一条跨会话注入通道，而且审计时看不出这是两个信任级别。
-3. **许可与发布节奏**：TokenEconomizer 是 MPL-2.0 的公开仓库（文件级 copyleft、有 release 与论文机制移植的归属说明）；本包是本机私有、未声明许可。同仓就得拆目录、拆 LICENSE、拆 tag——那已经等价于不合并。
+3. **发布节奏不同**：TokenEconomizer 是独立的公开仓库（有 release 与论文机制移植的归属说明）；本包是独立插件，单独发布、单独维护许可证。
 
 ### 共享的三条约定（不共享运行时）
 
@@ -76,7 +76,7 @@ plugin_manager install_bundle target="<这个目录的绝对路径>"
 
 ## 许可
 
-**MPL-2.0**，全文见 [LICENSE](LICENSE)；`index.js` 顶部带标准 MPL 头部。
+**MITNC-1.0（MIT + NO CLAUDE）**，全文见 [LICENSE](LICENSE)；`index.js` 顶部带 SPDX 头。
 插件由 AI 在 DeepSeek Harness 里写成、由人类定红线并复核，披露见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)。
 
 本包是「DSH 插件整合包」的成员之一：整合包只做**元包 + 索引**（一次装齐 / 按需单装），
