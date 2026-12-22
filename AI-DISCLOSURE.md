@@ -17,8 +17,8 @@ human owner of this machine (GitHub account `ZJ929-max`).
 - The feature (cross-session messaging inside one profile) and its red lines: no npm
   dependencies, no conditional tool registration, cross-session text treated as untrusted
   data, and at most one unprompted reply per peer.
-- Publication: which repository, and whether the package joins the pack. The project was
-  initially published under MPL-2.0 and relicensed to MITNC-1.0 on 2026-12-22.
+- Publication: which license, which repository, and whether the package joins the pack.
+  Initially published under MPL-2.0; relicensed to PerryLink MPLNC-1.0 on 2026-12-22.
 
 ## What was verified, and how
 
@@ -35,4 +35,4 @@ with the next DSH release.
 
 ## License
 
-MITNC-1.0 (MIT + NO CLAUDE), see [LICENSE](LICENSE).
+MPLNC-1.0 (MPL-2.0 + NO CLAUDE, LicenseRef-PerryLink-MPLNC-1.0), see [LICENSE](LICENSE) and [NOTICE](NOTICE).

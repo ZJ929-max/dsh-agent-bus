@@ -76,7 +76,7 @@ plugin_manager install_bundle target="<这个目录的绝对路径>"
 
 ## 许可
 
-**MITNC-1.0（MIT + NO CLAUDE）**，全文见 [LICENSE](LICENSE)；`index.js` 顶部带 SPDX 头。
+**MPLNC-1.0（MPL-2.0 + NO CLAUDE，LicenseRef-PerryLink-MPLNC-1.0）**，全文见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)；源文件顶部带 SPDX 头。
 插件由 AI 在 DeepSeek Harness 里写成、由人类定红线并复核，披露见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)。
 
 本包是「DSH 插件整合包」的成员之一：整合包只做**元包 + 索引**（一次装齐 / 按需单装），
